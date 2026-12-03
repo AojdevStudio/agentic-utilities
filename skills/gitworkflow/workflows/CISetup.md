@@ -22,7 +22,7 @@ PR gate · Secret scan (gitleaks) · DB safety (migration diff dry-run) · Worke
 
 ## 3. Per-category parameters (AskUserQuestion, detected defaults first)
 
-- **All categories:** runner — `[self-hosted, homelab-ci]` recommended for test/build/lint; **GitHub-hosted for anything touching secrets (deploy/release) — ephemeral isolation is the rule**; homelab-macos only for macOS-required jobs.
+- **All categories:** runner — `ubuntu-latest` with `oven-sh/setup-bun` for stateless test/build/lint, `[self-hosted, homelab-ci]` for jobs that need the LAN, KVM, or heavy Docker; **GitHub-hosted for anything touching secrets (deploy/release) — ephemeral isolation is the rule**; homelab-macos only for macOS-required jobs.
 - **PR gate:** test/lint/build commands, runtime version (from `engines`/`.nvmrc`).
 - **DB safety:** migration tool (from probe), shadow DB secret name (default `SHADOW_DATABASE_URL`).
 - **Native build / Release-with-binaries:** targets matrix, code signing (`APPLE_CERTIFICATE` + `APPLE_CERTIFICATE_PASSWORD` + `KEYCHAIN_PASSWORD` secrets), build command, artifacts glob (binary kind), draft?, opt-in self-hosted macOS (default no).

@@ -10,7 +10,7 @@
 
 ### hush (bws-tui 0.1.0)
 
-Breaking release. `hush` is now a client of a root broker daemon, and no client command prints a secret value. Vault commands and the TUI need the daemon, while `hush install` and `hush status` work without it. Machines on `bws-tui` 0.0.4 must install the daemon (`hush install`) after upgrading.
+Breaking release. `hush` is now a client of a root broker daemon, and the client no longer has a command that fetches a vault value to stdout. Vault commands and the TUI need the daemon, while `hush install` and `hush status` work without it. Machines on `bws-tui` 0.0.4 must install the daemon (`hush install`) after upgrading.
 
 - Added a root broker daemon (`hush daemon`) that owns the access token, the metadata catalog, the audit log, and every secret value. The client talks to it over a local socket checked with peer credentials (#75).
 - Added `hush run --secret KEY -- <command>`, which starts the command from the daemon with the values in its environment. Output masking is best effort. It replaces exact values of 8 bytes or more, and a shorter value gets a warning and is not masked. `hush exec --key` is an alias on the same path (#78).

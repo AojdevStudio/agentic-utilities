@@ -26,7 +26,7 @@ For administrators. `hush install` sets up the root broker daemon on one Linux m
 
 ## The token
 
-The token is the Bitwarden machine account token.
+The token is the Bitwarden machine account token. It must belong to the Bitwarden US cloud. SDK writes always go to that server. `bws` runs with a cleared environment but still reads root's `bws` config file, so keep root's `bws` profile on the US cloud too. Custom server URLs (EU cloud or self-hosted) are not supported yet.
 
 - **Input.** `hush install` reads it from a hidden terminal prompt, a pipe such as `bws ... | sudo hush install`, or a named pipe or file redirected to stdin. A named pipe or file must belong to the installing user, with no group or other permission bits and no ACL grant. Input whose privacy cannot be proven is refused before it is read. It never takes the token from arguments or the environment. The limit is 64 KiB. Empty input, a NUL byte, and invalid UTF-8 are refused.
 - **When.** Input is read only after every check passes and before the first write. A rerun that finds a checked credential reads nothing.

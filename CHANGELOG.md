@@ -10,15 +10,15 @@
 
 ### hush (bws-tui 0.1.0)
 
-Breaking release. `hush` is now a client of a root broker daemon, and no client command prints a secret value. Machines on `bws-tui` 0.0.4 must install the daemon (`hush install`) after upgrading.
+Breaking release. `hush` is now a client of a root broker daemon, and no client command prints a secret value. Vault commands and the TUI need the daemon, while `hush install` and `hush status` work without it. Machines on `bws-tui` 0.0.4 must install the daemon (`hush install`) after upgrading.
 
 - Added a root broker daemon (`hush daemon`) that owns the access token, the metadata catalog, the audit log, and every secret value. The client talks to it over a local socket checked with peer credentials (#75).
-- Added `hush run --secret KEY -- <command>`, which starts the command from the daemon with the values in its environment and masks them in its output. `hush exec --key` is an alias on the same path (#78).
+- Added `hush run --secret KEY -- <command>`, which starts the command from the daemon with the values in its environment. Output masking is best effort. It replaces exact values of 8 bytes or more, and a shorter value gets a warning and is not masked. `hush exec --key` is an alias on the same path (#78).
 - Moved reveal, copy, edit, and delete into the broker. Each needs a fresh password check on the caller's terminal. Reveal shows the value on the terminal, never on stdout (#84).
 - Creates and value edits now go through the official Bitwarden Rust SDK (`bitwarden` 2.1.0) inside the daemon, so secret values never appear in any process argv. `bws` 2.1.0 still takes values only in argv (bitwarden/sdk-sm#1568). Reads, the catalog, and id-only deletes stay on `bws` (#84, #128).
 - Added `hush install` and `hush status` for a systemd service on Linux and a LaunchDaemon on macOS, with the token stored root-only (#90).
-- Removed `hush get`, `hush sync`, the `--value` flags, the user metadata cache, and the client audit log. A missing daemon is a hard error for every command (#84).
-- The broker talks to the Bitwarden US cloud only, the same server `bws` uses with no server configured. Custom server URLs (EU cloud, self-hosted) are not supported in this release.
+- Removed `hush get`, `hush sync`, the `--value` flags, the user metadata cache, and the client audit log. A missing daemon is a hard error for every vault command and the TUI (#84).
+- The broker talks to the Bitwarden US cloud only. SDK writes always use the US cloud. `bws` runs with a cleared environment but still reads root's `bws` config file, so that profile must also stay on the US cloud. Custom server URLs (EU cloud, self-hosted) are not supported in this release.
 
 ### Added
 

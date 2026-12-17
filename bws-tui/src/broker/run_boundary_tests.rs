@@ -78,6 +78,32 @@ fn path_search_skips_an_entry_the_run_identity_cannot_execute() {
 }
 
 #[test]
+fn path_search_passes_missing_and_non_directory_entries_and_reports_a_missing_program() {
+    let run = |program: &str, sink: &mut Capture| {
+        let dir = tempdir(&format!("path-missing-{program}"));
+        std::fs::write(dir.join("plain-file"), "").unwrap();
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let tool = dir.join("bin/tool");
+        std::fs::write(&tool, "#!/bin/sh\necho found\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut spec = sh(vec![binding("TOKEN", "TOKEN", Delivery::Env)], "", &dir);
+        spec.program = program.into();
+        spec.args.clear();
+        spec.env_passthrough = vec![(
+            EnvName::try_from("PATH".to_string()).unwrap(),
+            "missing:plain-file:bin".into(),
+        )];
+        daemon(&dir, RunConfig::default()).run(spec, sink)
+    };
+    let mut sink = Capture::default();
+    assert_eq!(run("tool", &mut sink).unwrap(), RunOutcome::Exited(0));
+    assert_eq!(sink.text(), "found\n");
+    let error = run("absent", &mut Capture::default()).unwrap_err();
+    let missing = std::io::Error::from_raw_os_error(libc::ENOENT).to_string();
+    assert!(error.to_string().contains(&missing), "{error}");
+}
+
+#[test]
 fn a_denied_path_entry_is_reported_over_later_missing_ones() {
     // SAFETY: geteuid takes no arguments and cannot fail.
     if unsafe { libc::geteuid() } == 0 {

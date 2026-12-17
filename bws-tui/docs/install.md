@@ -52,6 +52,8 @@ The daemon creates its socket directory and its audit log. `hush install` create
 
 The macOS broker is a root LaunchDaemon. [ADR 0002](../../docs/adr/0002-hush-broker.md) records why it is an exception to the usual managed path for Mac background jobs.
 
+A `hush run` child on macOS is its own responsible process, so Local Network privacy checks its program, not the daemon. The program needs its own Local Network allow entry. The daemon cannot show the prompt that adds one, so a program without an entry gets `EHOSTUNREACH`. A run from Terminal or ssh does not add an entry either, because macOS charges that run to Terminal or sshd.
+
 ## Refusals and resume
 
 - **Before any change.** `hush install` lists every problem it can see before it reads input or writes anything. Facts it cannot read, or native queries that fail, also refuse. Nothing changes.

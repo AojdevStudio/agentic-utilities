@@ -46,6 +46,7 @@ mod sdk;
 pub(crate) mod server;
 mod slots;
 pub(crate) mod spawn;
+mod spawn_exec;
 mod spawn_fd;
 pub(crate) mod token;
 mod tty;
@@ -110,6 +111,8 @@ mod run_unit_tests;
 mod sdk_cancel_tests;
 #[cfg(test)]
 mod sdk_tests;
+#[cfg(all(test, target_os = "macos"))]
+mod spawn_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

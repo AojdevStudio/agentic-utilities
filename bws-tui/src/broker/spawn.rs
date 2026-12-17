@@ -5,9 +5,11 @@
 //! buffer before `fork`, zeroes the env buffers after, and runs only
 //! async-signal-safe calls in the child: new process group, stdio and
 //! delivery pipes, close every other fd, `setgroups`, `setgid`, `setuid`,
-//! `chdir`, then `execve` of each prepared program path in turn.
+//! `chdir`, then an exec of each prepared program path in turn
+//! (see `spawn_exec`).
 
 use super::identity::Identity;
+use super::spawn_exec::Exec;
 use super::spawn_fd::{close_from, max_fd};
 use anyhow::{bail, Context, Result};
 use std::ffi::CString;
@@ -91,7 +93,9 @@ pub(crate) fn spawn(plan: &ChildPlan) -> Result<SpawnedChild> {
                 .collect()
         })
         .unwrap_or_default();
+    let exec = Exec::new()?;
     let raw = RawChild {
+        exec: &exec,
         programs: &programs,
         argv: argv.as_ptr(),
         envp: envp.as_ptr(),
@@ -147,6 +151,7 @@ pub(crate) fn spawn(plan: &ChildPlan) -> Result<SpawnedChild> {
 }
 
 struct RawChild<'a> {
+    exec: &'a Exec,
     programs: &'a [*const libc::c_char],
     argv: *const *const libc::c_char,
     envp: *const *const libc::c_char,
@@ -232,8 +237,7 @@ impl RawChild<'_> {
         let mut denied = false;
         let mut errno = libc::ENOENT;
         for &program in self.programs {
-            libc::execve(program, self.argv, self.envp);
-            errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+            errno = self.exec.replace_with(program, self.argv, self.envp);
             match errno {
                 libc::EACCES => denied = true,
                 libc::ENOENT | libc::ENOTDIR => {}

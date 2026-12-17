@@ -5,7 +5,8 @@
 //! `execve` keeps the root daemon in that role. The daemon has no grants and
 //! cannot prompt, so the child's LAN connections would fail with
 //! `EHOSTUNREACH` (#136). As its own responsible process, the child uses the
-//! grants its program already holds, as it does when started from a shell.
+//! grants its own program holds. A program with no Local Network entry still
+//! fails, see `docs/install.md`.
 
 #[cfg(target_os = "macos")]
 use anyhow::Context;

@@ -26,7 +26,7 @@ For administrators. `hush install` sets up the root broker daemon on one Linux m
 
 ## The token
 
-The token is the Bitwarden machine account token.
+The token is the Bitwarden machine account token. It must belong to the Bitwarden US cloud. SDK writes always go to that server. `bws` runs with a cleared environment but still reads root's `bws` config file, so keep root's `bws` profile on the US cloud too. Custom server URLs (EU cloud or self-hosted) are not supported yet.
 
 - **Input.** `hush install` reads it from a hidden terminal prompt, a pipe such as `bws ... | sudo hush install`, or a named pipe or file redirected to stdin. A named pipe or file must belong to the installing user, with no group or other permission bits and no ACL grant. Input whose privacy cannot be proven is refused before it is read. It never takes the token from arguments or the environment. The limit is 64 KiB. Empty input, a NUL byte, and invalid UTF-8 are refused.
 - **When.** Input is read only after every check passes and before the first write. A rerun that finds a checked credential reads nothing.
@@ -51,6 +51,8 @@ On Linux, `/var/log`, the parent of `/var/log/hush`, is the one directory that m
 The daemon creates its socket directory and its audit log. `hush install` creates neither, and it writes no policy file. The daemon opens the audit log's directory and the log itself by descriptor and never follows a symlink. It creates a missing log dir at 0700. It refuses a log dir that is not owned by the daemon user or is not owner-only. The daemon requires a mode such as 0700, with no group or world bits. It also refuses a log that is not a private regular file it owns. It does not check ACLs on the log dir. A trusted `/var/log` group member can still swap in another root-owned private directory from `/var/log`, and the daemon then writes its log there. An existing `/etc/hush/hushd.toml` must be root-owned, not group or world writable, and valid. Every directory above it must be root-owned and not group or world writable, and neither the file nor those directories may have an ACL grant.
 
 The macOS broker is a root LaunchDaemon. [ADR 0002](../../docs/adr/0002-hush-broker.md) records why it is an exception to the usual managed path for Mac background jobs.
+
+A `hush run` child on macOS is its own responsible process, so Local Network privacy checks its program, not the daemon. The program needs its own Local Network allow entry. The daemon cannot show the prompt that adds one, so a program without an entry gets `EHOSTUNREACH`. A run from Terminal or ssh does not add an entry either, because macOS charges that run to Terminal or sshd.
 
 ## Refusals and resume
 

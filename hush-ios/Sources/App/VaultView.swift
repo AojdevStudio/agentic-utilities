@@ -47,7 +47,7 @@ struct VaultView: View {
         }
     }
 
-    /// The iPhone stack path is the selection: empty, or the one open secret.
+    /// The compact stack path is the selection: empty, or the one open secret.
     private var path: Binding<[SecretID]> {
         Binding(
             get: { model.selection.map { [$0] } ?? [] },
@@ -56,7 +56,7 @@ struct VaultView: View {
     }
 }
 
-/// iPad sidebar. Picks the project filter.
+/// Regular width sidebar. Picks the project filter.
 private struct ProjectSidebar: View {
     @Bindable var model: AppModel
     let catalog: Catalog

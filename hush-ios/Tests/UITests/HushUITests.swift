@@ -86,7 +86,7 @@ import XCTest
             let turned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 MainActor.assumeIsolated { (window.frame.height > window.frame.width) != wasTall }
             }, object: nil)
-            _ = XCTWaiter().wait(for: [turned], timeout: 4)
+            if wasTall != orientation.isPortrait { _ = XCTWaiter().wait(for: [turned], timeout: 4) }
             let shape = window.frame.height > window.frame.width ? "tall" : "wide"
             let row = rows().element(boundBy: 0)
             XCTAssertTrue(row.waitForExistence(timeout: 5), "the list is hidden in a \(shape) window")
@@ -96,6 +96,21 @@ import XCTest
             XCTAssertTrue(placeholder.isHittable, "the detail is covered in a \(shape) window")
             XCTAssertGreaterThanOrEqual(placeholder.frame.minX, row.frame.maxX, "the list covers the detail in a \(shape) window")
         }
+    }
+
+    /// At a large text size the Value label stays on one line and the actions move below it.
+    func testValueLabelStaysWholeAtLargeText() {
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+        launch("saved")
+        unlock()
+        rows().element(boundBy: 0).tap()
+        let reveal = element("reveal-button")
+        XCTAssertTrue(reveal.waitForExistence(timeout: 5))
+        let label = app.staticTexts["Value"].frame
+        attachScreenshot("value-large-text")
+        XCTAssertGreaterThan(label.width, label.height, "the label wraps inside the word")
+        XCTAssertGreaterThanOrEqual(reveal.frame.minY, label.maxY)
+        XCTAssertTrue(element("copy-button").isHittable)
     }
 
     /// Going to the background locks, and the revealed value is gone when the app returns.

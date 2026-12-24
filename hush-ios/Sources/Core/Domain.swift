@@ -91,8 +91,15 @@ nonisolated struct Catalog: Hashable, Sendable {
         }
     }
 
+    func secret(_ id: SecretID) -> SecretSummary? { secrets.first { $0.id == id } }
+
+    /// Adds the row, or replaces the one with the same ID.
     func adding(_ secret: SecretSummary) -> Catalog {
         Catalog(projects: projects, secrets: secrets.filter { $0.id != secret.id } + [secret])
+    }
+
+    func removing(_ id: SecretID) -> Catalog {
+        Catalog(projects: projects, secrets: secrets.filter { $0.id != id })
     }
 
     private static func contains(_ haystack: String, _ needle: String) -> Bool {
@@ -115,6 +122,8 @@ nonisolated struct SecretDetail: Identifiable, Hashable, Sendable {
     let value: String
     let note: String
     let projectID: ProjectID?
+    /// Opaque. Changes with every write, so an edit can tell that a newer version exists.
+    let revision: String
 
     var summary: SecretSummary {
         SecretSummary(id: id, key: key, projectIDs: projectID.map { [$0] } ?? [])
@@ -158,6 +167,65 @@ extension NewSecret: CustomStringConvertible, CustomDebugStringConvertible, Cust
     var customMirror: Mirror { Mirror(self, children: ["key": key, "projectID": projectID], displayStyle: .struct) }
 }
 
+/// A validated edit for `VaultStore.update`. A nil value keeps the stored one. Printing it never
+/// shows the value or note.
+nonisolated struct SecretEdit: Sendable {
+    let id: SecretID
+    let revision: String
+    let key: String
+    let value: String?
+    let note: String
+    let projectID: ProjectID?
+
+    /// Trims the key, and the note as Bitwarden does. A secret that has no project may stay without one.
+    init(
+        id: SecretID, revision: String, key: String, value: String?, note: String,
+        projectID: ProjectID?, originalProjectID: ProjectID?, in catalog: Catalog
+    ) throws(NewSecret.Invalid) {
+        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty else { throw .emptyKey }
+        guard value?.isEmpty != true else { throw .emptyValue }
+        if projectID != originalProjectID {
+            guard let projectID else { throw .missingProject }
+            guard catalog.project(projectID) != nil else { throw .unknownProject }
+        }
+        self.id = id
+        self.revision = revision
+        self.key = trimmedKey
+        self.value = value
+        self.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.projectID = projectID
+    }
+
+    /// True when `detail` already holds everything this edit asked for.
+    func matches(_ detail: SecretDetail) -> Bool {
+        // `==` also calls two different spellings of one accented letter equal. The bytes must match.
+        detail.key.utf8.elementsEqual(key.utf8) && detail.projectID == projectID
+            && detail.note.trimmingCharacters(in: .whitespacesAndNewlines).utf8.elementsEqual(note.utf8)
+            && value.map { detail.value.utf8.elementsEqual($0.utf8) } != false
+    }
+}
+
+extension SecretEdit: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    var description: String { "SecretEdit(id: \(id.rawValue), key: \(key), value: <redacted>)" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: ["id": id, "key": key], displayStyle: .struct) }
+}
+
+nonisolated enum EditOutcome: Hashable, Sendable {
+    case saved(SecretDetail)
+    case rejected(VaultFailure)
+    /// The server may or may not have the change. Never retried automatically.
+    case unconfirmed
+}
+
+nonisolated enum DeleteOutcome: Hashable, Sendable {
+    case deleted
+    case rejected(VaultFailure)
+    /// The server may or may not have deleted it. Never retried automatically.
+    case unconfirmed
+}
+
 /// A create whose result is unknown. Metadata only, held in memory only.
 nonisolated struct CreateAttempt: Identifiable, Hashable, Sendable {
     let id: UUID
@@ -196,6 +264,12 @@ nonisolated enum VaultFailure: Error, Hashable, Sendable {
     case deviceAuthenticationUnavailable
     case deviceAuthenticationFailed
     case createPending
+    /// The secret is gone, or the token lost access to it.
+    case missing
+    /// The secret changed in Bitwarden after Hush read it. Nothing was written.
+    case conflict
+    /// The token may read this secret and not write it.
+    case readOnly
     case generic
 }
 

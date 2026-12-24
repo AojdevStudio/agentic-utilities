@@ -84,6 +84,35 @@ fn malformed_requests_fail_before_any_network_call() {
 }
 
 #[test]
+fn edits_and_deletes_check_limits_before_any_network_call() {
+    let session = hush_session_new(0);
+    let edit = |field: &str, value: serde_json::Value| {
+        let mut request = serde_json::json!({"op": "update", "id": PROJECT_ID, "revision": "r", "key": "k", "note": "", "projectID": PROJECT_ID});
+        request[field] = value;
+        request.to_string().into_bytes()
+    };
+    for request in [
+        edit("key", "  ".into()),
+        edit("key", "k".repeat(501).into()),
+        edit("value", "".into()),
+        edit("value", "v".repeat(25_001).into()),
+        edit("note", " \n".into()),
+        edit("projectID", "nope".into()),
+        edit("extra", 1.into()),
+        br#"{"op":"delete","id":"nope","key":"k","projectID":null}"#.to_vec(),
+        br#"{"op":"delete"}"#.to_vec(),
+    ] {
+        assert_eq!(code(&call(session, &request)), Some("invalid_request"));
+    }
+    // A valid edit gets as far as the lock check.
+    assert_eq!(
+        code(&call(session, &edit("key", "k".into()))),
+        Some("locked")
+    );
+    unsafe { hush_session_drop(session) };
+}
+
+#[test]
 fn limits_count_characters_not_bytes() {
     let session = hush_session_new(0);
     // 500 four-byte characters is a valid key, so the request reaches the lock check.

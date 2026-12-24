@@ -89,6 +89,8 @@ pub fn read_code(failure: Failure) -> ErrorCode {
 /// that may have stored the secret is `UnknownCreate`.
 pub fn create_code(failure: Failure) -> ErrorCode {
     match failure {
+        // A proxy can answer 408 or 499 after it passed the request on.
+        Failure::Status(408 | 499) => ErrorCode::UnknownCreate,
         Failure::Status(status @ 400..=499) => status_code(status).unwrap_or(ErrorCode::Network),
         Failure::Validation => ErrorCode::InvalidRequest,
         Failure::Status(_)
@@ -98,6 +100,26 @@ pub fn create_code(failure: Failure) -> ErrorCode {
         | Failure::BadToken
         | Failure::Crypto
         | Failure::Unexpected => ErrorCode::UnknownCreate,
+    }
+}
+
+/// Codes for the read that comes before an edit or a delete. The token could
+/// list this secret, so a refusal here means that it is gone.
+pub fn before_write_code(failure: Failure) -> ErrorCode {
+    match read_code(failure) {
+        ErrorCode::Permission => ErrorCode::Missing,
+        code => code,
+    }
+}
+
+/// Codes for the write of an edit or a delete. The read before it worked, so a
+/// refusal means that the token may not write. Anything that may have changed
+/// the secret is `UnknownWrite`.
+pub fn write_code(failure: Failure) -> ErrorCode {
+    match create_code(failure) {
+        ErrorCode::Permission => ErrorCode::ReadOnly,
+        ErrorCode::UnknownCreate => ErrorCode::UnknownWrite,
+        code => code,
     }
 }
 

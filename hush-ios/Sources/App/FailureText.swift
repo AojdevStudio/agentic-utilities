@@ -36,6 +36,12 @@ extension VaultFailure {
             "Face ID or passcode did not match. Try again."
         case .createPending:
             "An earlier add is unconfirmed. Refresh and review it before you add another secret."
+        case .missing:
+            "This secret is no longer in Bitwarden, or your access token can no longer open it."
+        case .conflict:
+            "This secret changed in Bitwarden after Hush opened it. Nothing was changed."
+        case .readOnly:
+            "Your access token can read this but not change it. In Bitwarden, give its machine account write access to the project, then try again."
         case .generic:
             "Something went wrong. Try again."
         }

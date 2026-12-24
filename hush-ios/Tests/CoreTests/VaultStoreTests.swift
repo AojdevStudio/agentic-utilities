@@ -171,7 +171,7 @@ import Testing
         Reply.json(["ok": true]),
         Reply.json(["ok": false]),
         Reply.json(["ok": true, "data": ["id": "nope", "key": "K", "value": "v", "note": ""]]),
-        Reply.detail(SecretDetail(id: SecretID(UUID()), key: "OTHER", value: "v", note: "", projectID: nil)),
+        Reply.detail(SecretDetail(id: SecretID(UUID()), key: "OTHER", value: "v", note: "", projectID: nil, revision: "1")),
         Data(),
     ])
     func malformedReadReplyIsGenericAndLocks(reply: Data) async throws {

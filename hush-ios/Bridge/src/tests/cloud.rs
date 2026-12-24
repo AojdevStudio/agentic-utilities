@@ -10,7 +10,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use tokio::runtime::{Builder, Runtime};
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 use super::call;
 use crate::ffi::{HushSession, hush_session_drop};
@@ -56,7 +56,7 @@ impl Cloud {
         cloud
     }
 
-    pub fn mount(&self, verb: &str, route: &str, response: ResponseTemplate) {
+    pub fn mount(&self, verb: &str, route: &str, response: impl Respond + 'static) {
         let mock = Mock::given(method(verb))
             .and(path(route))
             .respond_with(response);
@@ -117,6 +117,46 @@ pub fn secret_body() -> Value {
 
 pub fn create_request() -> Value {
     json!({"op": "create", "key": "TEST", "value": "TEST", "note": "TEST", "projectID": PROJECT})
+}
+
+/// The revision the bridge reports for [`DATE`].
+pub const REVISION: &str = "2023-01-26T21:46:02.218255600+00:00";
+pub const LATER: &str = "2024-05-05T05:05:05.5Z";
+
+/// Answers an update with what it received, so the reply shows what was stored.
+pub struct Store;
+
+impl Respond for Store {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let sent: Value = request.body_json().expect("update body");
+        let project = sent["projectIds"][0].clone();
+        let projects = match project {
+            Value::Null => json!([]),
+            id => json!([{"id": id, "name": ENC_KEY}]),
+        };
+        ResponseTemplate::new(200).set_body_json(json!({
+            "id": SECRET, "organizationId": ORG, "key": sent["key"], "value": sent["value"],
+            "note": sent["note"], "creationDate": DATE, "revisionDate": LATER,
+            "projects": projects, "object": "secret",
+        }))
+    }
+}
+
+/// An edit that keeps the value.
+pub fn update_request() -> Value {
+    json!({"op": "update", "id": SECRET, "revision": REVISION, "key": "NEW_KEY", "note": "new note", "projectID": PROJECT})
+}
+
+pub fn delete_request() -> Value {
+    json!({"op": "delete", "id": SECRET, "key": "TEST", "projectID": PROJECT})
+}
+
+pub fn delete_body(error: Value) -> Value {
+    json!({"object": "list", "data": [{"object": "BulkDeleteResponseModel", "id": SECRET, "error": error}]})
+}
+
+pub fn secret_route() -> String {
+    format!("/api/secrets/{SECRET}")
 }
 
 pub fn secrets_route() -> String {

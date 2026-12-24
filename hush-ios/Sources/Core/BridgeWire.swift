@@ -5,6 +5,9 @@ nonisolated enum BridgeRequest: Sendable {
     case catalog
     case read(SecretID)
     case create(NewSecret)
+    case update(SecretEdit)
+    /// Goes ahead only while the secret still has this key and project.
+    case delete(SecretSummary)
 }
 
 extension BridgeRequest: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
@@ -14,6 +17,8 @@ extension BridgeRequest: CustomStringConvertible, CustomDebugStringConvertible, 
         case .catalog: "catalog"
         case .read(let id): "read(\(id.rawValue))"
         case .create(let draft): "create(\(draft))"
+        case .update(let edit): "update(\(edit))"
+        case .delete(let secret): "delete(\(secret.id.rawValue))"
         }
     }
 
@@ -34,6 +39,9 @@ nonisolated enum BridgeError: Error, Hashable, Sendable {
         case "permission": .permission
         case "network": .network
         case "locked": .locked
+        case "missing": .missing
+        case "conflict": .conflict
+        case "read_only": .readOnly
         default: .generic
         }
     }
@@ -46,10 +54,13 @@ nonisolated enum BridgeError: Error, Hashable, Sendable {
         }
     }
 
-    /// True only for the codes Bridge/contract.md lists as definite for create: nothing was stored.
+    /// True only for the codes Bridge/contract.md lists as definite for a write: nothing changed.
     var provesNothingWritten: Bool {
         guard case .rejected(let code) = self else { return false }
-        return ["invalid_request", "authentication", "permission", "locked", "network"].contains(code)
+        return [
+            "invalid_request", "authentication", "permission", "locked", "network",
+            "missing", "conflict", "read_only",
+        ].contains(code)
     }
 }
 
@@ -79,10 +90,15 @@ nonisolated enum BridgeWire {
         let value: String
         let note: String?
         let projectID: ProjectID?
+        let revision: String
 
         var detail: SecretDetail {
-            SecretDetail(id: id, key: key, value: value, note: note ?? "", projectID: projectID)
+            SecretDetail(id: id, key: key, value: value, note: note ?? "", projectID: projectID, revision: revision)
         }
+    }
+
+    struct DeletedData: Decodable, Sendable {
+        let id: SecretID
     }
 
     private struct Envelope<Payload: Decodable>: Decodable {
@@ -96,6 +112,7 @@ nonisolated enum BridgeWire {
         let op: String
         var token: String?
         var id: SecretID?
+        var revision: String?
         var key: String?
         var value: String?
         var note: String?
@@ -109,6 +126,10 @@ nonisolated enum BridgeWire {
         case .read(let id): Wire(op: "read", id: id)
         case .create(let draft):
             Wire(op: "create", key: draft.key, value: draft.value, note: draft.note ?? "", projectID: draft.projectID)
+        case .update(let edit):
+            Wire(op: "update", id: edit.id, revision: edit.revision, key: edit.key, value: edit.value, note: edit.note, projectID: edit.projectID)
+        case .delete(let secret):
+            Wire(op: "delete", id: secret.id, key: secret.key, projectID: secret.projectIDs.first)
         }
         do {
             return try JSONEncoder().encode(wire)

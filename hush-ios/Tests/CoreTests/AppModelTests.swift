@@ -371,7 +371,7 @@ import UIKit
     @Test func earlierDetailReplyDoesNotReplaceTheNewSelection() async throws {
         let gate = Gate()
         let later = SecretDetail(id: Fixture.infraDatabase.id, key: Fixture.infraDatabase.key,
-                                 value: "later-value", note: "", projectID: Fixture.infra.id)
+                                 value: "later-value", note: "", projectID: Fixture.infra.id, revision: "1")
         let backend = FakeBackend { request in
             if case .read(let id) = request {
                 if id == Fixture.stripe.id {

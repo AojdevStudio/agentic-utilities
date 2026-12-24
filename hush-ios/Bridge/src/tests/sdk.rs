@@ -7,7 +7,8 @@ use serde_json::json;
 use wiremock::ResponseTemplate;
 
 use super::cloud::{
-    Cloud, DATE, ENC_KEY, ORG, PROJECT, SECRET, TOKEN, create_request, secret_body, secrets_route,
+    Cloud, DATE, ENC_KEY, ORG, PROJECT, REVISION, SECRET, TOKEN, create_request, secret_body,
+    secrets_route,
 };
 use super::{call, code};
 use crate::ffi::{HushSession, hush_session_drop};
@@ -100,7 +101,7 @@ fn read_returns_the_decrypted_secret() {
     let envelope = cloud.call(json!({"op": "read", "id": SECRET}));
     assert_eq!(
         envelope["data"],
-        json!({"id": SECRET, "key": "TEST", "value": "TEST", "note": "TEST", "projectID": PROJECT}),
+        json!({"id": SECRET, "key": "TEST", "value": "TEST", "note": "TEST", "projectID": PROJECT, "revision": REVISION}),
         "{envelope}"
     );
 }
@@ -160,6 +161,8 @@ fn uncertain_create_is_unknown_and_never_retried() {
     for response in [
         ResponseTemplate::new(500),
         ResponseTemplate::new(502),
+        ResponseTemplate::new(408),
+        ResponseTemplate::new(499),
         ResponseTemplate::new(200)
             .set_body_json(secret_body())
             .set_delay(Duration::from_secs(2)),

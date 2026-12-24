@@ -113,6 +113,8 @@ hush never fetches secret values in the client. Start the daemon (see docs/adr/0
 struct StdSink {
     #[cfg(target_os = "macos")]
     waiting: Option<std::sync::mpsc::Sender<()>>,
+    #[cfg(target_os = "macos")]
+    warned: bool,
 }
 
 #[cfg(target_os = "macos")]
@@ -126,10 +128,13 @@ impl StdSink {
                 rx.recv_timeout(std::time::Duration::from_secs(8)),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout)
             ) {
-                eprintln!("hush: no output yet. If blocked, check the Mac for a Files and Folders prompt for the program or Hush (Removable Volumes or Documents). Check Local Network for LAN access. Ctrl-C cancels the run.");
+                let _=writeln!(std::io::stderr().lock(),"hush: no output yet. If blocked, check the Mac for a Files and Folders prompt for the program or Hush (Removable Volumes or Documents). Check Local Network for LAN access. Ctrl-C cancels the run.");
             }
         });
-        Self { waiting: Some(tx) }
+        Self {
+            waiting: Some(tx),
+            warned: false,
+        }
     }
 }
 
@@ -147,11 +152,13 @@ impl OutputSink for StdSink {
         {
             self.waiting.take();
             let text = String::from_utf8_lossy(bytes);
-            if text.contains("EHOSTUNREACH")
-                || text.contains("Operation not permitted")
-                || text.contains("EPERM")
+            if !self.warned
+                && (text.contains("EHOSTUNREACH")
+                    || text.contains("Operation not permitted")
+                    || text.contains("EPERM"))
             {
-                eprintln!("hush: check Privacy & Security > Local Network and Files and Folders for the program or Hush.");
+                self.warned = true;
+                let _=writeln!(std::io::stderr().lock(),"hush: check Privacy & Security > Local Network and Files and Folders for the program or Hush.");
             }
         }
         let mut err = std::io::stderr().lock();

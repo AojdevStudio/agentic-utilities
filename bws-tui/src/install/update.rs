@@ -65,7 +65,7 @@ pub(crate) fn run() -> Result<()> {
     let activity = Path::new(ACTIVITY);
     directory(&root, activity.parent().unwrap())?;
     let bin = directory(&root, binary.parent().unwrap())?;
-    health(&current).context("update needs a running broker matching the installed binary")?;
+    health(&current).context("update needs a matching broker. Drain active jobs and restart the managed service first (see docs/updates.md)")?;
     let Some(release) = release::download(&root, &current)? else {
         println!("Hush {current} is already current. The daemon matches.");
         return Ok(());
@@ -74,6 +74,24 @@ pub(crate) fn run() -> Result<()> {
     // Recheck after the download and after acquiring exclusive admission.
     checked(root.executable(rel(binary), ROOT))?;
     health(&current)?;
+    println!(
+        "Updating Hush {current} to {}. Restarting the daemon.",
+        release.version
+    );
+    // Block ordinary termination for staging, the swap and recovery window. This
+    // command exits immediately afterwards. SIGKILL/power loss need recovery.
+    unsafe {
+        let mut mask = std::mem::zeroed();
+        libc::sigemptyset(&mut mask);
+        for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT] {
+            libc::sigaddset(&mut mask, sig);
+        }
+        sys::check(libc::sigprocmask(
+            libc::SIG_BLOCK,
+            &mask,
+            std::ptr::null_mut(),
+        ))?;
+    }
     let stage = binary.with_file_name(STAGE);
     let mut file =
         File::from(sys::create_exclusive(bin.fd(), STAGE).context(
@@ -91,15 +109,7 @@ pub(crate) fn run() -> Result<()> {
         fs::remove_file(stage)?;
         return Err(e);
     }
-    println!(
-        "Updating Hush {current} to {}. Restarting the daemon.",
-        release.version
-    );
-    let result = activate(&bin, &current, &release.version);
-    if result.is_ok() {
-        fs::remove_file(stage).context("updated, but could not remove the old image")?;
-    }
-    result?;
+    activate(&bin, &current, &release.version, restart)?;
     println!(
         "Hush {current} → {}. Daemon verified. {}",
         release.version, release.notes
@@ -109,23 +119,14 @@ pub(crate) fn run() -> Result<()> {
 
 /// Exchange keeps both inodes. If rollback itself fails, keep the other
 /// image in place for recovery instead of deleting the only working copy.
-fn activate(bin: &Dir, current: &Version, next: &Version) -> Result<()> {
-    // Block ordinary termination for the swap and recovery window. This
-    // command exits immediately afterwards. SIGKILL/power loss need recovery.
-    unsafe {
-        let mut mask = std::mem::zeroed();
-        libc::sigemptyset(&mut mask);
-        for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT] {
-            libc::sigaddset(&mut mask, sig);
-        }
-        sys::check(libc::sigprocmask(
-            libc::SIG_BLOCK,
-            &mask,
-            std::ptr::null_mut(),
-        ))?;
-    }
+fn activate(
+    bin: &Dir,
+    current: &Version,
+    next: &Version,
+    restart: impl Fn(&Version) -> Result<()>,
+) -> Result<()> {
     if let Err(error) = exchange(bin) {
-        fs::remove_file(Path::new(BINARY).with_file_name(STAGE))?;
+        fs::remove_file(bin.path().join(STAGE))?;
         return Err(error);
     }
     if let Err(failure) = restart(next) {
@@ -134,11 +135,13 @@ fn activate(bin: &Dir, current: &Version, next: &Version) -> Result<()> {
                 "update failed ({failure:#}), rollback failed. Previous binary retained at {STAGE}"
             )
         })?;
-        restart(current).with_context(||format!("update failed ({failure:#}), restored {current} on disk but could not verify service recovery"))?;
-        fs::remove_file(Path::new(BINARY).with_file_name(STAGE))?;
+        restart(current).with_context(|| {
+            format!("update failed ({failure:#}), restored {current} on disk but could not verify service recovery")
+        })?;
+        fs::remove_file(bin.path().join(STAGE))?;
         bail!("update failed ({failure:#}). Rolled back to Hush {current}, daemon verified")
     }
-    Ok(())
+    fs::remove_file(bin.path().join(STAGE)).context("updated, but could not remove the old image")
 }
 
 fn exchange(bin: &Dir) -> Result<()> {
@@ -182,10 +185,10 @@ fn health(wanted: &Version) -> Result<()> {
             "/bin/launchctl",
             &["print", &format!("system/{LAUNCHD_LABEL}")],
         )?;
-        text.lines()
-            .find_map(|l| l.trim().strip_prefix("pid = "))
-            .context("launchd reports no pid")?
-            .parse()?
+        let mut values = super::macos::top_values(&text, "pid");
+        let pid = values.next().context("launchd reports no pid")?.parse()?;
+        ensure!(values.next().is_none(), "launchd reports multiple pids");
+        pid
     } else {
         manager(
             "/usr/bin/systemctl",
@@ -226,6 +229,47 @@ fn restart(wanted: &Version) -> Result<()> {
                 return Err(error).context("daemon did not recover")
             }
             Err(_) => std::thread::sleep(Duration::from_millis(300)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::broker::private_temp_harness::PrivateTemp;
+
+    #[test]
+    fn activation_commits_only_after_health_or_restores_and_rechecks_the_old_image() {
+        let root = PrivateTemp::new("swap");
+        let dir = checked(Dir::open_root(
+            root.path(),
+            crate::install::fixture_harness::owner(),
+        ))
+        .unwrap();
+        let image = root.path().join("hush");
+        let staged = root.path().join(STAGE);
+        let old = Version::new(1, 0, 0);
+        let new = Version::new(2, 0, 0);
+        for healthy in [false, true] {
+            fs::write(&image, old.to_string()).unwrap();
+            fs::write(&staged, new.to_string()).unwrap();
+            let calls = std::cell::RefCell::new(Vec::new());
+            let result = activate(&dir, &old, &new, |expected| {
+                let active = fs::read_to_string(&image)?;
+                assert_eq!(active, expected.to_string());
+                calls.borrow_mut().push(active);
+                ensure!(healthy || expected == &old, "daemon did not start");
+                Ok(())
+            });
+            assert_eq!(healthy, result.is_ok());
+            let want = if healthy {
+                vec![new.to_string()]
+            } else {
+                vec![new.to_string(), old.to_string()]
+            };
+            assert_eq!(calls.into_inner(), want);
+            assert_eq!(fs::read_to_string(&image).unwrap(), *want.last().unwrap());
+            assert!(!staged.exists());
         }
     }
 }

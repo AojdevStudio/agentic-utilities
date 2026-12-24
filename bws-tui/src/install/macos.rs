@@ -34,7 +34,7 @@ const FIELDS: [&str; 7] = [
 
 /// Every top-level `key = value` line. A value with an embedded newline can
 /// print a second one, so callers refuse to pick between duplicates.
-fn top_values<'t>(text: &'t str, key: &'t str) -> impl Iterator<Item = &'t str> {
+pub(super) fn top_values<'t>(text: &'t str, key: &'t str) -> impl Iterator<Item = &'t str> {
     text.lines().filter_map(move |line| {
         line.strip_prefix('\t')?
             .strip_prefix(key)?

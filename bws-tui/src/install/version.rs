@@ -61,7 +61,7 @@ pub(super) fn report(o: &Observation) {
         );
     } else {
         println!(
-            "daemon version: unknown (unreachable or older broker)\ndaemon matches binary: unknown"
+            "daemon version: unknown (could not verify the managed broker version)\ndaemon matches binary: unknown"
         );
     }
 }

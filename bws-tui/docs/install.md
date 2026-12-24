@@ -2,6 +2,10 @@
 
 For administrators. `hush install` sets up the root broker daemon on one Linux machine with systemd or one macOS machine. `hush status` reports what is installed. Neither command needs a running daemon.
 
+## Upgrades
+
+Run `hush update` for a verified release and service restart. `hush install` leaves a running daemon alone. See [updates](updates.md) for the one-time bootstrap from 0.1.0, trust model and recovery.
+
 ## Before you run it
 
 1. Stage a trusted hush binary in a root-owned path. The service runs that exact file. `hush install` refuses a binary under a home directory, a Cargo or Homebrew build directory, or any path a non-root user can change. It never copies, downloads, or updates a binary.

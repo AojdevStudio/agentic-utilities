@@ -10,6 +10,7 @@ use std::{fs, os::unix::fs::MetadataExt, path::Path, time::Duration};
 pub(super) struct Running {
     pub version: String,
     pub matches: bool,
+    pub activity: (u64, u64),
 }
 
 pub(super) fn query(socket: &Path, pid: i32, executable: &Path) -> Result<Running> {
@@ -25,15 +26,16 @@ pub(super) fn query(socket: &Path, pid: i32, executable: &Path) -> Result<Runnin
     write_frame(&mut stream, &Frame::Request(RequestFrame::Version))?;
     let Frame::Response(ResponseFrame::Version {
         version,
+        activity,
         device,
         inode,
-        ..
     }) = read_frame(&mut stream)?
     else {
         bail!("no daemon version")
     };
     let image = fs::symlink_metadata(executable)?;
     Ok(Running {
+        activity,
         version,
         matches: (image.dev(), image.ino()) == (device, inode),
     })

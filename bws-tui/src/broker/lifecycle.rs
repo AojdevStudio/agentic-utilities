@@ -1,6 +1,5 @@
-//! Only a daemon holding the owner lock may publish a socket. Every operation
-//! holds the separate activity lock in shared mode, so an exclusive holder can
-//! see that nothing runs and keep new work out while the daemon still answers.
+//! Only a daemon holding the owner lock may publish a socket. The activity
+//! lock is separate so updates can stop admissions while probing health.
 use super::{protocol::ResponseFrame, server};
 use anyhow::{ensure, Context, Result};
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -66,6 +65,15 @@ fn admit_at(path: &Path) -> Result<Admission> {
         Ok(()) => Ok(Admission::Admitted(Some(file))),
         Err(TryLockError::WouldBlock) => Ok(Admission::Paused),
         Err(TryLockError::Error(error)) => Err(fault(error.into())),
+    }
+}
+
+pub(crate) fn pause(path: &Path) -> Result<Option<File>> {
+    let file = guard_file(path, false)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(error)) => Err(error.into()),
     }
 }
 
@@ -158,6 +166,21 @@ mod tests {
             panic!("a free lock must admit");
         };
         assert!(guard_file(&path, false).unwrap().try_lock().is_err());
+    }
+
+    #[test]
+    fn update_and_runs_exclude_each_other_in_both_directions() {
+        let root = PrivateTemp::new("gate");
+        let path = root.path().join("activity");
+        let run = guard_file(&path, true).unwrap();
+        run.try_lock_shared().unwrap();
+        assert!(pause(&path).unwrap().is_none());
+        drop(run);
+        let update = pause(&path).unwrap().unwrap();
+        let next = guard_file(&path, false).unwrap();
+        assert!(next.try_lock_shared().is_err());
+        drop(update);
+        next.try_lock_shared().unwrap();
     }
 
     #[test]

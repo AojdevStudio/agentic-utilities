@@ -189,11 +189,14 @@ private final class Vault: Sendable {
         let model = await editing()
         model.edit?.key = "  "
         await model.saveEdit()
-        #expect(model.edit?.invalid == .emptyKey)
+        #expect(model.edit?.openProblem == .emptyKey)
         model.edit?.key = "KEY"
+        #expect(model.edit?.openProblem == nil, "the message outlived the mistake")
         model.edit?.newValue = ""
         await model.saveEdit()
-        #expect(model.edit?.invalid == .emptyValue)
+        #expect(model.edit?.openProblem == .emptyValue)
+        model.edit?.newValue = "v"
+        #expect(model.edit?.openProblem == nil)
         #expect(vault.writes == 0)
     }
 

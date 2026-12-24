@@ -98,6 +98,16 @@ struct EditDraft: Equatable {
         key != originalKey || note != originalNote || projectID != originalProjectID || newValue != nil
     }
 
+    /// What the last save complained about, until the person fixes that field.
+    var openProblem: NewSecret.Invalid? {
+        switch invalid {
+        case .emptyKey where !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty: nil
+        case .emptyValue where newValue?.isEmpty != true: nil
+        case .missingProject where projectID != nil: nil
+        default: invalid
+        }
+    }
+
     var isUnconfirmed: Bool { notice == .unconfirmed }
 
     var canSave: Bool {

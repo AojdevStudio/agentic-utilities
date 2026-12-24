@@ -173,7 +173,7 @@ struct EditSecretView: View {
 
     @ViewBuilder
     private func fieldError(for cases: Set<NewSecret.Invalid>) -> some View {
-        if let invalid = draft.invalid, cases.contains(invalid) {
+        if let invalid = draft.openProblem, cases.contains(invalid) {
             Text(invalid.message)
                 .font(.footnote)
                 .foregroundStyle(.red)

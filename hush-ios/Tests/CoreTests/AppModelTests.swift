@@ -222,38 +222,50 @@ import UIKit
         #expect(model.draft == typed)
     }
 
-    enum Ending: CaseIterable { case lock, cancel, forget, otherToken, save }
+    enum Ending: CaseIterable { case lock, cancel, save }
 
-    /// Only the background keeps the form. Every other way out erases it for good.
+    /// A form that ended before the person left does not come back.
     @Test(arguments: Ending.allCases)
-    func everyOtherWayOutErasesTheForm(ending: Ending) async throws {
-        let (model, credentials) = try await modelWhileAdding(
-            loadFailure: ending == .forget || ending == .otherToken ? .deviceAuthenticationCancelled : nil)
+    func aFinishedFormStaysGone(ending: Ending) async throws {
+        let (model, _) = try await modelWhileAdding()
         switch ending {
-        case .lock:
-            model.lock()
-        case .cancel:
-            model.cancelCreate()
-        case .save:
-            await model.saveDraft()
-        case .forget:
-            await leaveAndReturn(model)
-            await model.forget()
-            model.tokenDraft = "0.test"
-            #expect(await model.connect(region: .us))
-        case .otherToken:
-            await leaveAndReturn(model)
-            model.beginReplacingToken()
-            model.tokenDraft = "0.other"
-            #expect(await model.connect(region: .us))
+        case .lock: model.lock()
+        case .cancel: model.cancelCreate()
+        case .save: await model.saveDraft()
         }
-        credentials.allowLoads()
-        #expect(model.sheet == nil)
-        #expect(model.draft == Draft())
         await leaveAndReturn(model)
         #expect(model.store.phase.catalog != nil)
         #expect(model.sheet == nil)
         #expect(model.draft == Draft())
+    }
+
+    enum Erasure: CaseIterable { case lock, forget, newToken }
+
+    /// The form waits behind the lock screen. Each of these erases it there, so a later unlock finds
+    /// nothing. The store locks itself before that unlock, because leaving again would replace the form.
+    @Test(arguments: Erasure.allCases)
+    func aWaitingFormIsErased(by erasure: Erasure) async throws {
+        let (model, credentials) = try await modelWhileAdding(loadFailure: .deviceAuthenticationCancelled)
+        await leaveAndReturn(model)
+        #expect(model.store.phase == .locked)
+        switch erasure {
+        case .lock:
+            model.lock()
+        case .forget:
+            await model.forget()
+            try await model.store.connect(token: "0.test", region: .us)
+        case .newToken:
+            model.beginReplacingToken()
+            model.tokenDraft = "0.other"
+            #expect(await model.connect(region: .us))
+        }
+        model.store.lock()
+        credentials.allowLoads()
+        await model.unlock()
+        #expect(model.store.phase.catalog != nil)
+        #expect(model.sheet == nil)
+        #expect(model.draft == Draft())
+        #expect(model.selection == nil)
     }
 
     /// The project can disappear while the app is away. The rest of the form stays, and it asks again.

@@ -189,6 +189,9 @@ import XCTest
         value.tap()
         value.typeText("placeholder-half")
         let masked = value.value as? String
+        let note = element("draft-note")
+        note.tap()
+        note.typeText("half a note")
 
         leaveForTheHomeScreen()
         app.activate()
@@ -204,6 +207,7 @@ import XCTest
         XCTAssertTrue(key.waitForExistence(timeout: patience), "the form did not come back")
         XCTAssertEqual(key.value as? String, "HALF_TYPED")
         XCTAssertEqual(value.value as? String, masked)
+        XCTAssertEqual(note.value as? String, "half a note")
         XCTAssertTrue(app.buttons["draft-project"].label.contains("Example Beta"))
         attachScreenshot("form-is-back")
 

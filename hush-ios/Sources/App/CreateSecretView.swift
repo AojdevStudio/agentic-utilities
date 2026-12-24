@@ -50,7 +50,7 @@ struct CreateSecretView: View {
                         .privacySensitive()
                         .accessibilityIdentifier("draft-note")
                 }
-                .disabled(model.isSaving)
+                .frozen(model.isSaving, focus: $focus)
 
                 if let failure = model.draft.failure {
                     Section {

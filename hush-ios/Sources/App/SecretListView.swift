@@ -55,13 +55,33 @@ struct SecretListView: View {
         Section {
             ForEach(rows) { secret in
                 let row = SecretRow(secret: secret, catalog: catalog, showsID: sharedKeys.contains(secret.key))
-                if selectsInPlace {
-                    row.tag(secret.id)
-                } else {
-                    NavigationLink(value: secret.id) { row }
+                Group {
+                    if selectsInPlace {
+                        row.tag(secret.id)
+                    } else {
+                        NavigationLink(value: secret.id) { row }
+                    }
+                }
+                .swipeActions(edge: .trailing) {
+                    // No destructive role: it removes the row before the question is answered.
+                    deleteButton(secret).tint(.red)
+                    editButton(secret).tint(.hushTint)
+                }
+                .contextMenu {
+                    editButton(secret)
+                    Divider()
+                    deleteButton(secret, role: .destructive)
                 }
             }
         }
+    }
+
+    private func editButton(_ secret: SecretSummary) -> some View {
+        Button { model.beginEdit(secret.id) } label: { Label("Edit", systemImage: "pencil") }
+    }
+
+    private func deleteButton(_ secret: SecretSummary, role: ButtonRole? = nil) -> some View {
+        Button(role: role) { model.askToDelete(secret.id) } label: { Label("Delete", systemImage: "trash") }
     }
 
     @ViewBuilder

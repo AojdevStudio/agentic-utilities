@@ -41,11 +41,13 @@ struct Draft: Equatable {
 private struct Unfinished {
     /// Set when the add form was open.
     var draft: Draft?
+    /// Set when the edit form was open.
+    var edit: UnfinishedEdit?
     var selection: SecretID?
 }
 
 enum Sheet: String, Identifiable {
-    case create, settings
+    case create, edit, settings
     var id: String { rawValue }
 }
 
@@ -76,19 +78,31 @@ extension SessionPhase {
             guard selection != oldValue else { return }
             isRevealed = false
             copiedSecret = nil
+            if editRequest != selection { editRequest = nil }
             if detail.id != selection {
                 detailGeneration &+= 1
                 detail = .idle
             }
         }
     }
-    private(set) var detail: DetailState = .idle
+    var detail: DetailState = .idle
     var isRevealed = false
     private(set) var copiedSecret: SecretID?
 
     var sheet: Sheet?
     var draft = Draft()
-    private(set) var isSaving = false
+    var isSaving = false
+    var edit: EditDraft?
+    /// The form reads the secret again. No write is under way.
+    var isCheckingEdit = false
+    /// Opens the form when this secret is read. It holds no typed text.
+    var editRequest: SecretID?
+    /// Bumped when the form closes or reads again, so a late answer is dropped.
+    @ObservationIgnored var editGeneration: UInt64 = 0
+    /// The secret the delete question is about.
+    var deleteTarget: SecretSummary?
+    var isDeleting = false
+    var deleteProblem: DeleteProblem?
     private(set) var isRefreshing = false
     private(set) var vaultFailure: VaultFailure?
 
@@ -99,7 +113,7 @@ extension SessionPhase {
     @ObservationIgnored private var canPromptByItself = true
     @ObservationIgnored private var unfinished: Unfinished?
     /// Bumped whenever the vault view is cleared. Every async call compares against it.
-    @ObservationIgnored private var epoch: UInt64 = 0
+    @ObservationIgnored private(set) var epoch: UInt64 = 0
     /// Bumped for each detail request, so read A finishing after read B is dropped.
     @ObservationIgnored private var detailGeneration: UInt64 = 0
 
@@ -164,7 +178,7 @@ extension SessionPhase {
         forgetFailure = nil
         do throws(VaultFailure) {
             try await store.unlock()
-            resumeUnfinished()
+            if resumeUnfinished() { await readHeldEdit() }
         } catch {
             if started == epoch { unlockFailure = error }
         }
@@ -194,7 +208,7 @@ extension SessionPhase {
         }
     }
 
-    /// Locks now. Drops the detail, the draft, sheets, and our clipboard value.
+    /// Locks now. Drops the detail, both drafts, sheets, and our clipboard value.
     func lock() {
         canPromptByItself = false
         unfinished = nil
@@ -225,20 +239,32 @@ extension SessionPhase {
     /// `pendingCreate` tracks it.
     private var currentWork: Unfinished? {
         guard store.phase.catalog != nil else { return nil }
-        return Unfinished(draft: sheet == .create && !isSaving ? draft : nil, selection: selection)
+        var editing: UnfinishedEdit?
+        if sheet == .edit, let edit {
+            editing = UnfinishedEdit(id: edit.id, patch: edit.patch)
+            // Unlike an add, an edit can be checked after the unlock: the secret has an ID to read.
+            if isSaving { editing?.patch.isUnconfirmed = true }
+        }
+        return Unfinished(draft: sheet == .create && !isSaving ? draft : nil, edit: editing, selection: selection)
     }
 
-    private func resumeUnfinished() {
-        guard let work = unfinished, let catalog = store.phase.catalog else { return }
+    /// True when an edit came back and needs a read.
+    private func resumeUnfinished() -> Bool {
+        guard let work = unfinished, let catalog = store.phase.catalog else { return false }
         unfinished = nil
-        if let id = work.selection, catalog.secrets.contains(where: { $0.id == id }) { selection = id }
-        guard var draft = work.draft else { return }
+        if let editing = work.edit {
+            resume(editing, in: catalog)
+            return true
+        }
+        if let id = work.selection, catalog.secret(id) != nil { selection = id }
+        guard var draft = work.draft else { return false }
         if let project = draft.projectID, catalog.project(project) == nil {
             draft.projectID = nil
             draft.invalid = .unknownProject
         }
         self.draft = draft
         sheet = .create
+        return false
     }
 
     /// Scene is on its way out, or covered by a system prompt. Do not start a prompt now. It would fail
@@ -261,6 +287,13 @@ extension SessionPhase {
         sheet = nil
         draft = Draft()
         isSaving = false
+        edit = nil
+        editRequest = nil
+        editGeneration &+= 1
+        isCheckingEdit = false
+        deleteTarget = nil
+        isDeleting = false
+        deleteProblem = nil
         isRefreshing = false
         vaultFailure = nil
         selection = nil
@@ -283,9 +316,35 @@ extension SessionPhase {
             if let filter = projectFilter, let catalog = store.phase.catalog, catalog.project(filter) == nil {
                 projectFilter = nil
             }
+            if let id = selection, store.phase.catalog?.secret(id) == nil { selection = nil }
+            await reloadOpenSecret()
         } catch {
             if started == epoch { vaultFailure = error }
         }
+    }
+
+    /// The open secret can be older than the list. A newer version comes in masked. A form stays alone.
+    private func reloadOpenSecret() async {
+        guard sheet == nil, case .loaded(let old) = detail else { return }
+        let request = detailGeneration
+        do throws(VaultFailure) {
+            let fetched = try await store.read(old.id)
+            guard request == detailGeneration, selection == old.id, sheet == nil, fetched != old else { return }
+            showDetail(fetched)
+        } catch {
+            guard request == detailGeneration, selection == old.id, sheet == nil, error == .missing else { return }
+            detail = .failed(old.id, error)
+            isRevealed = false
+            copiedSecret = nil
+        }
+    }
+
+    /// Puts a fetched or written secret on screen, masked.
+    func showDetail(_ fetched: SecretDetail) {
+        detailGeneration &+= 1
+        detail = .loaded(fetched)
+        isRevealed = false
+        copiedSecret = nil
     }
 
     /// Fetches the selected secret on demand. Skips the fetch when it is already on screen.
@@ -299,9 +358,12 @@ extension SessionPhase {
             let fetched = try await store.read(id)
             guard request == detailGeneration, selection == id, !Task.isCancelled else { return }
             detail = .loaded(fetched)
+            openRequestedEdit()
         } catch {
             guard request == detailGeneration, selection == id, !Task.isCancelled else { return }
             detail = .failed(id, error)
+            // A later Try again only shows the secret. It must not open a form nobody asked for by then.
+            editRequest = nil
         }
     }
 
@@ -357,7 +419,7 @@ extension SessionPhase {
         case .created(let created):
             draft = Draft()
             sheet = nil
-            showCreated(created)
+            show(created)
         case .rejected(let failure):
             draft.failure = failure
         case .unconfirmed:
@@ -377,13 +439,16 @@ extension SessionPhase {
         }
     }
 
-    /// Opens the secret the create returned, without a second read.
-    private func showCreated(_ created: SecretDetail) {
-        query = ""
-        if let filter = projectFilter, created.projectID != filter { projectFilter = nil }
-        selection = created.id
-        detailGeneration &+= 1
-        detail = .loaded(created)
-        isRevealed = false
+    /// Opens the secret a write returned, without a second read. The search and the filter clear only
+    /// when they would hide it.
+    func show(_ written: SecretDetail) {
+        let isHidden = store.phase.catalog?.matching(query: query, project: projectFilter)
+            .contains { $0.id == written.id } != true
+        if isHidden {
+            query = ""
+            if let filter = projectFilter, written.projectID != filter { projectFilter = nil }
+        }
+        selection = written.id
+        showDetail(written)
     }
 }

@@ -11,6 +11,10 @@ use std::time::Duration;
 /// How long the daemon waits for a human at one prompt.
 pub(crate) const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Says what else the password allows. `REMEMBER_FOR` sets the time.
+const REMEMBER_NOTICE: &str =
+    "hush: this also allows reveal and copy of any secret in this hush for 15 minutes\r\n";
+
 /// Longest password the daemon reads.
 pub(crate) const MAX_PASSWORD: usize = 1024;
 
@@ -36,6 +40,8 @@ pub(crate) struct ApprovalRequest<'a> {
     pub id: &'a str,
     pub uid: u32,
     pub pid: i32,
+    /// The password also lets this program reveal and copy for a while.
+    pub remembered: bool,
 }
 
 /// Ask for the peer account's password on the checked terminal and verify it.
@@ -63,6 +69,9 @@ pub(crate) fn approve(
         request.pid,
     );
     console.say(&banner).map_err(terminal_refusal)?;
+    if request.remembered {
+        console.say(REMEMBER_NOTICE).map_err(terminal_refusal)?;
+    }
     let prompt = format!("Password for {}: ", escape(account.as_bytes()));
     let password =
         console

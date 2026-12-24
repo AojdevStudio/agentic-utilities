@@ -29,6 +29,7 @@ fn one_password_covers_the_next_copies_and_reveals_of_that_program() {
     daemon.join().unwrap();
     assert!(done.results.iter().all(|result| result.reply.is_ok()));
     assert_eq!(done.screen.matches("Password for").count(), 1);
+    assert_eq!(done.screen.matches("for 15 minutes").count(), 1);
     assert_eq!((auth.calls(), vault.fetch_count()), (1, 3));
     let audit = std::fs::read_to_string(dir.join("audit.log")).unwrap();
     assert_eq!(audit.matches("op=copy").count(), 2, "{audit}");
@@ -59,7 +60,7 @@ fn another_program_must_ask_for_itself() {
 }
 
 #[test]
-fn a_password_typed_for_an_edit_covers_the_copy_after_it() {
+fn a_password_typed_for_an_edit_does_not_cover_the_copy_after_it() {
     let dir = tempdir("human-edit-copy");
     let (vault, auth) = (vault(), FakeAuth::new());
     let (socket, daemon) = human_daemon(&dir, vault.clone(), auth.clone(), 1);
@@ -75,10 +76,17 @@ fn a_password_typed_for_an_edit_covers_the_copy_after_it() {
         }),
     ];
     let mut session = Session::start(&socket, steps);
-    session.expect("Password for", 1);
-    session.type_keys(&format!("{PASSWORD}\r"));
+    for prompt in 1..=2 {
+        session.expect("Password for", prompt);
+        session.type_keys(&format!("{PASSWORD}\r"));
+    }
     let done = session.finish();
     daemon.join().unwrap();
     assert!(done.results.iter().all(|result| result.reply.is_ok()));
-    assert_eq!(auth.calls(), 1);
+    assert_eq!(auth.calls(), 2);
+    assert_eq!(
+        done.screen.matches("for 15 minutes").count(),
+        1,
+        "only the copy says it"
+    );
 }

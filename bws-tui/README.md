@@ -81,7 +81,7 @@ Esc                 Back out one level
 
 Inside the action menu, arrows + Enter are enough. Optional shortcuts are `c` (copy), `r` (reveal), `e` (edit), and `d` (delete). Delete always asks for confirmation first.
 
-Copy, reveal, edit, and delete hand the terminal to the daemon. It shows what you are approving, asks for your account password with echo off, and then acts. After you type it in the TUI, reveal and copy in that running TUI do not ask again for 15 minutes. Ctrl-C at the prompt cancels. The TUI redraws when the daemon is done.
+Copy, reveal, edit, and delete hand the terminal to the daemon. It shows what you are approving, asks for your account password with echo off, and then acts. After you type it for a reveal or copy in the TUI, reveal and copy in that running TUI do not ask again for 15 minutes. Ctrl-C at the prompt cancels. The TUI redraws when the daemon is done.
 
 - **Reveal** shows the value on its own screen until you press Enter, then clears that screen. Control characters in a stored value are shown as escapes, so a value cannot drive your terminal.
 - **Copy** sends the value to your terminal's clipboard with OSC 52. The terminal cannot report whether the copy arrived, and `hush` never clears it. Clear it yourself when you are done. Under tmux, enable `set-clipboard on`. Copies are limited to 128 KiB.
@@ -169,7 +169,7 @@ The client sends names and passes its terminal or stdin to the daemon as open fi
 
 - **One custodian:** only the daemon holds the token and values. The daemon reads the caller's uid and pid from the kernel, never from the client.
 - **Terminal checks:** a passed terminal must be read-write, owned by the caller, the caller's controlling terminal, and the caller's foreground terminal. The daemon checks again just before it discloses anything.
-- **One password per session:** after you type the password in the TUI, reveal and copy in that running TUI do not ask again for 15 minutes. Quit the TUI to end it at once. Another program, a new TUI, and each `hush reveal` command ask for themselves. Edit and delete always ask. The password itself is never kept.
+- **One password per session:** after you type the password for a reveal or copy in the TUI, reveal and copy in that running TUI do not ask again for 15 minutes. The prompt says so. Quit the TUI to end it at once. Another program, a new TUI, and each `hush reveal` command ask for themselves. Edit and delete always ask. The password itself is never kept.
 - **No values in lists, frames, or logs:** search rows hold key and project only. Errors name the operation, never a value.
 - **No values in argv:** `bws` takes write values as arguments, which other local users can read, so the daemon creates secrets and replaces values through the Bitwarden SDK instead.
 - **No silent overwrite:** add refuses an existing key. The daemon holds one lock across its duplicate check and the write. A writer outside this daemon, such as the web vault, can still create the same key at the same moment, and `hush` cannot see or undo that. Bitwarden trims keys, so a key with leading or trailing whitespace is refused instead of being saved under another name. A key over 500 characters, a note over 7000 characters or made only of whitespace, and a value over 25000 characters or 64 KiB are refused before any lookup or write.

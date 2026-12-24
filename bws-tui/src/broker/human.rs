@@ -1,12 +1,11 @@
 //! Daemon handling of human operations. Proposed keys and notes are checked
 //! first, then descriptors against the operation's roles. Reveal, copy, edit,
 //! and delete then need a password approval on the checked terminal. Reveal and
-//! copy may use one that `remember` still holds for the same running program.
-//! Add needs none and never overwrites. Values reach only the terminal or the
-//! vault. One request control, made at entry, bounds the whole request and
-//! is checked between every stage, so a client that leaves gets no
-//! disclosure and no write. The native password check itself cannot be
-//! interrupted, so it is checked before and after, not bounded.
+//! copy may use one that `remember` holds. Add needs none and never overwrites.
+//! Values reach only the terminal or the vault. One request control, made at
+//! entry, bounds the whole request and is checked between every stage, so a
+//! client that leaves gets no disclosure and no write. The native password check
+//! itself cannot be interrupted, so it is checked before and after, not bounded.
 
 use super::approve::{approve, terminal_refusal, ApprovalRequest};
 use super::approve::{Authenticator, APPROVAL_TIMEOUT};
@@ -221,8 +220,8 @@ fn add_secret(
     add(context.backend, lock, control, &project, key, note, &value)
 }
 
-/// Resolve, audit, approve on the terminal, then act. A reveal or copy uses a
-/// remembered password. An edit or delete always asks.
+/// Resolve, audit, approve on the terminal, then act. A reveal or copy can
+/// use and start a remembered password. An edit or delete does neither.
 fn approved(
     context: &mut Context<'_>,
     secret: &SecretSelector,
@@ -240,14 +239,15 @@ fn approved(
         id: &meta.id,
         uid: peer.uid,
         pid: peer.pid,
+        remembered: matches!(action, Action::Reveal | Action::Copy),
     };
     let (caller, remembered) = (context.caller, &context.config.remembered);
-    let known = matches!(action, Action::Reveal | Action::Copy) && remembered.covers(caller);
+    let known = request.remembered && remembered.covers(caller);
     if !known {
         approve(context.slots.console()?, &request, &*context.config.auth)?;
     }
     live(control)?;
-    if !known {
+    if request.remembered && !known {
         remembered.remember(caller);
     }
     match action {
@@ -256,7 +256,7 @@ fn approved(
                 .fetch(&SecretRef::Id(meta.id.clone()), control)
                 .map_err(|_| read_failed(control, verb))?;
             live(control)?;
-            if known && !caller.is_some_and(Caller::is_running) {
+            if known && !remembered.covers(caller) {
                 return Err(Refusal::ApprovalCancelled);
             }
             let console = context.slots.console()?;

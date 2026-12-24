@@ -181,8 +181,8 @@ struct EditSecretView: View {
     }
 }
 
-/// The delete question, and the answer when a delete did not go through. Attached once, above both layouts.
-struct DeleteAlerts: ViewModifier {
+/// The delete question, and the answer when a delete or a copy from the list did not go through. Attached once, above both layouts.
+struct VaultAlerts: ViewModifier {
     @Bindable var model: AppModel
     let catalog: Catalog
 
@@ -202,6 +202,13 @@ struct DeleteAlerts: ViewModifier {
 
                 Bitwarden keeps it in the trash for 30 days. Until then, an organization owner or admin can restore it in the Bitwarden web app. Hush cannot.
                 """)
+            }
+            .alert(item: $model.copyProblem) { problem in
+                Alert(
+                    title: Text("\(problem.secret.key) was not copied"),
+                    message: Text(problem.failure.message(in: .vault)),
+                    dismissButton: .cancel(Text("OK"))
+                )
             }
             .alert(item: $model.visibleDeleteProblem) { problem in
                 if let failure = problem.failure {

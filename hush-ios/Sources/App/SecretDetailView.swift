@@ -13,7 +13,12 @@ struct SecretDetailView: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .task(id: id) { await model.loadDetail(id) }
+            .refreshable { await model.refresh() }
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { model.togglePin(id) } label: { PinLabel(isPinned: model.isPinned(id)) }
+                        .accessibilityIdentifier("pin-button")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Edit") { model.beginEdit(id) }
                         .disabled(!isLoaded || model.isDeleting)
@@ -67,16 +72,16 @@ private struct DetailFields: View {
                 LabeledContent("Key") {
                     Text(detail.key)
                         .font(.body.monospaced())
-                        .textSelection(.enabled)
                         .accessibilityIdentifier("detail-key")
                 }
+                .contextMenu { copyMenu("Copy key", detail.key) }
                 LabeledContent("Project", value: projectName)
                 LabeledContent("ID") {
                     Text(detail.id.fullText)
                         .font(.footnote.monospaced())
-                        .textSelection(.enabled)
                         .accessibilityIdentifier("detail-id")
                 }
+                .contextMenu { copyMenu("Copy ID", detail.id.fullText) }
             }
 
             Section {
@@ -94,7 +99,16 @@ private struct DetailFields: View {
 
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Note")
+                    HStack {
+                        Text("Note")
+                        Spacer()
+                        if !detail.note.isEmpty {
+                            Button { model.copyNote(detail.note) } label: { Label("Copy note", systemImage: "doc.on.doc") }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                                .accessibilityIdentifier("copy-note")
+                        }
+                    }
                     if detail.note.isEmpty {
                         Text("No note").foregroundStyle(.secondary)
                     } else {
@@ -112,6 +126,10 @@ private struct DetailFields: View {
                     .accessibilityIdentifier("delete-button")
             }
         }
+    }
+
+    private func copyMenu(_ title: String, _ text: String) -> some View {
+        Button { model.copyPlain(text) } label: { Label(title, systemImage: "doc.on.doc") }
     }
 
     /// One line when it fits. Narrow columns and large text sizes stack the actions below the label.

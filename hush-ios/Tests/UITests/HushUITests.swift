@@ -446,6 +446,32 @@ import XCTest
         XCTAssertEqual(element("detail-note").label, "typed last")
     }
 
+    /// One tap in the list copies, and a pin moves a secret to the top.
+    func testCopyAndPinFromTheList() {
+        launch("saved")
+        unlock()
+        let copy = app.buttons["Copy value of SAMPLE_URL"]
+        XCTAssertTrue(copy.waitForExistence(timeout: patience))
+        copy.tap()
+        XCTAssertTrue(app.buttons["Copied SAMPLE_URL"].waitForExistence(timeout: patience))
+        XCTAssertFalse(element("detail-key").exists, "the copy opened the secret")
+
+        row("SAMPLE_URL").press(forDuration: 1)
+        let pin = app.buttons["Pin"].firstMatch
+        XCTAssertTrue(pin.waitForExistence(timeout: patience))
+        attachScreenshot("row-menu")
+        pin.tap()
+        XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: patience))
+        XCTAssertTrue(rows().firstMatch.label.hasPrefix("SAMPLE_URL"))
+        attachScreenshot("pinned-list")
+
+        row("SAMPLE_URL").tap()
+        XCTAssertTrue(element("detail-key").waitForExistence(timeout: patience))
+        app.buttons["pin-button"].tap()
+        backToTheList()
+        XCTAssertTrue(app.staticTexts["Pinned"].waitForNonExistence(timeout: patience))
+    }
+
     /// Empty save marks the field and keeps the draft. A good save opens the new secret, masked.
     func testAddValidatesThenOpensTheNewSecret() {
         launch("saved")

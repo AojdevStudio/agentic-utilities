@@ -105,6 +105,10 @@ extension SessionPhase {
     var detail: DetailState = .idle
     var isRevealed = false
     private(set) var copiedSecret: SecretID?
+    /// A copy from the list that waits for its value.
+    var copying: SecretID?
+    var copyProblem: CopyProblem?
+    var pins: Set<SecretID> { didSet { pinStore.save(pins) } }
 
     var sheet: Sheet? {
         didSet {
@@ -142,7 +146,10 @@ extension SessionPhase {
     private(set) var isRefreshing = false
     private(set) var vaultFailure: VaultFailure?
 
-    @ObservationIgnored private let clipboard: Clipboard
+    @ObservationIgnored let clipboard: Clipboard
+    @ObservationIgnored private let pinStore: PinStore
+    /// Takes "Copied" away when the pasteboard drops the value.
+    @ObservationIgnored private var copiedNotice: Task<Void, Never>?
     /// The scene is on screen. The device prompt fails when it is not.
     @ObservationIgnored private var isActive = false
     /// The prompt may show by itself once per visit, so a cancelled prompt cannot loop.
@@ -153,9 +160,11 @@ extension SessionPhase {
     /// Bumped for each detail request, so read A finishing after read B is dropped.
     @ObservationIgnored private var detailGeneration: UInt64 = 0
 
-    init(store: VaultStore, clipboard: Clipboard = Clipboard()) {
+    init(store: VaultStore, clipboard: Clipboard = Clipboard(), pinStore: PinStore = PinStore()) {
         self.store = store
         self.clipboard = clipboard
+        self.pinStore = pinStore
+        pins = pinStore.load()
     }
 
     var route: Route {
@@ -239,6 +248,7 @@ extension SessionPhase {
             try await store.forget()
             isReplacingToken = false
             unlockFailure = nil
+            pins = []
         } catch {
             forgetFailure = error
         }
@@ -340,6 +350,8 @@ extension SessionPhase {
         sentDelete = nil
         deleteProblem = nil
         isRefreshing = false
+        copying = nil
+        copyProblem = nil
         vaultFailure = nil
         selection = nil
         detail = .idle
@@ -419,10 +431,20 @@ extension SessionPhase {
         await loadDetail(id)
     }
 
-    func copyValue() {
-        guard case .loaded(let current) = detail, current.id == selection else { return }
-        clipboard.copy(current.value)
-        copiedSecret = current.id
+    /// Something else is on the pasteboard now.
+    func hideCopied() {
+        copying = nil
+        copiedNotice?.cancel()
+        copiedSecret = nil
+    }
+
+    func showCopied(_ id: SecretID) {
+        copiedSecret = id
+        copiedNotice?.cancel()
+        copiedNotice = Task { [weak self, lifetime = clipboard.lifetime] in
+            try? await Task.sleep(for: lifetime)
+            if !Task.isCancelled { self?.copiedSecret = nil }
+        }
     }
 
     /// A copy from the value editor follows the same rules: this device only, 30 seconds, gone with a lock.

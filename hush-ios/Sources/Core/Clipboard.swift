@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
     nonisolated static let defaultLifetime: Duration = .seconds(30)
 
     private let pasteboard: UIPasteboard
-    private let lifetime: Duration
+    let lifetime: Duration
     private var ownedChangeCount: Int?
     /// Our value while another app may paste it. `reclaim` makes it ours again.
     private var releasedChangeCount: Int?
@@ -34,6 +34,12 @@ import UniformTypeIdentifiers
             }
             self?.clearIfOwned()
         }
+    }
+
+    /// Copies something that is not a secret, such as an ID. It stays like any other copied text.
+    func copyPlain(_ text: String) {
+        clearIfOwned()
+        pasteboard.string = text
     }
 
     /// Clears the pasteboard only if nothing was copied after our value.

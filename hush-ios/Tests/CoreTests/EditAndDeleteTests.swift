@@ -32,6 +32,14 @@ private final class Vault: Sendable {
         }
     }
 
+    func setValue(_ value: String) {
+        state.withLock { state in
+            let old = state.secrets[0]
+            state.secrets[0] = SecretDetail(
+                id: old.id, key: old.key, value: value, note: old.note, projectID: old.projectID, revision: old.revision)
+        }
+    }
+
     func empty() { state.withLock { $0.secrets = [] } }
 
     func reply(_ request: BridgeRequest) -> Data {
@@ -60,6 +68,7 @@ private final class Vault: Sendable {
             case .delete(let secret):
                 state.writes += 1
                 if case .code(let code) = state.failure { return Reply.error(code) }
+                if case .lostBefore = state.failure { return Reply.error("unknown_write") }
                 guard let index = state.secrets.firstIndex(where: { $0.id == secret.id }) else { return Reply.error("missing") }
                 guard state.secrets[index].summary == secret else { return Reply.error("conflict") }
                 state.secrets.remove(at: index)
@@ -174,6 +183,119 @@ private final class Vault: Sendable {
         #expect(model.sheet == nil, "the old request came back later")
     }
 
+    /// The secret can arrive after that other sheet is closed again.
+    @Test func aLateEditStaysAwayAfterAnotherSheetClosed() async {
+        let model = await openModel()
+        model.selection = nil
+        model.beginEdit(Fixture.stripe.id)
+        model.sheet = .settings
+        model.sheet = nil
+        await model.loadDetail(Fixture.stripe.id)
+        #expect(model.sheet == nil)
+    }
+
+    /// The key exists already, so the typed value goes into an edit of that secret instead of a twin.
+    @Test func anAddOfAnExistingKeyCanBecomeAnEdit() async throws {
+        let model = await openModel()
+        let catalog = try #require(model.store.phase.catalog)
+        model.openCreate()
+        model.draft.projectID = Fixture.stripe.projectIDs.first
+        model.draft.key = " \(Fixture.stripe.key) "
+        model.draft.value = "typed value"
+        let same = model.draft.sameSecrets(in: catalog)
+        #expect(same.map(\.id) == [Fixture.stripe.id])
+
+        await model.editInstead(try #require(same.first))
+        #expect(model.sheet == .edit)
+        #expect(model.draft == Draft())
+        #expect(model.edit?.id == Fixture.stripe.id)
+        #expect(model.edit?.newValue == "typed value")
+        #expect(model.edit?.note == Fixture.stripeDetail.note)
+        #expect(model.edit?.notice == nil)
+        #expect(model.edit?.canSave == true)
+        #expect(vault.writes == 0)
+    }
+
+    /// The second tap lands while the first sheet closes. It must not wipe the typed value.
+    @Test func aSecondTapOnEditInsteadKeepsTheTypedValue() async {
+        let model = await openModel()
+        model.openCreate()
+        model.draft.value = "typed value"
+        model.draft.isValueHidden = true
+        await model.editInstead(Fixture.stripe)
+        await model.editInstead(Fixture.stripe)
+        #expect(model.edit?.newValue == "typed value")
+        #expect(model.edit?.isValueHidden == true)
+    }
+
+    @Test func aHiddenValueIsStillHiddenAfterTheUnlock() async {
+        let model = await openModel()
+        model.openCreate()
+        model.draft.value = "typed value"
+        model.draft.isValueHidden = true
+        await leaveAndReturn(model)
+        #expect(model.draft.isValueHidden)
+        model.cancelCreate()
+        #expect(!model.draft.isValueHidden)
+
+        model.beginEdit(Fixture.stripe.id)
+        model.edit?.newValue = "new value"
+        model.edit?.isValueHidden = true
+        vault.failReads("network")
+        await leaveAndReturn(model)
+        #expect(model.edit?.isValueHidden == true, "shown while the form waits for the secret")
+        vault.failReads(nil)
+        await model.readHeldEdit()
+        #expect(model.edit?.newValue == "new value")
+        #expect(model.edit?.isValueHidden == true)
+    }
+
+    /// Hide works while the form waits for the secret, and the answer must not show the value again.
+    @Test func hidingWhileTheSecretIsReadStaysHidden() async {
+        let (sent, gate) = (Gate(), Gate())
+        let isHeld = OSAllocatedUnfairLock(initialState: false)
+        let model = await openModel { request in
+            if case .read = request, isHeld.withLock({ $0 }) { await sent.open(); await gate.wait() }
+        }
+        model.beginEdit(Fixture.stripe.id)
+        model.edit?.newValue = "new value"
+        vault.failReads("network")
+        await leaveAndReturn(model)
+        model.edit?.isValueHidden = true
+        await model.readHeldEdit()
+        #expect(model.edit?.isValueHidden == true, "a failed read showed it")
+
+        model.edit?.isValueHidden = false
+        vault.failReads(nil)
+        isHeld.withLock { $0 = true }
+        async let read: Void = model.readHeldEdit()
+        await sent.wait()
+        model.edit?.isValueHidden = true
+        await gate.open()
+        await read
+        #expect(model.edit?.heldPatch == nil)
+        #expect(model.edit?.isValueHidden == true, "the answer showed it")
+    }
+
+    @Test func keepingTheOldValueForgetsThatTheNewOneWasHidden() async {
+        let model = await editing()
+        model.edit?.newValue = "new value"
+        model.edit?.isValueHidden = true
+        model.edit?.newValue = nil
+        model.edit?.newValue = ""
+        #expect(model.edit?.isValueHidden == false, "the empty box would say Hidden, 0 characters")
+    }
+
+    @Test func aProjectThatIsGoneIsNamedUntilAnotherIsPicked() async throws {
+        let model = await editing()
+        let catalog = try #require(model.store.phase.catalog)
+        model.edit?.projectID = ProjectID(UUID())
+        await model.saveEdit()
+        #expect(model.edit?.openProblem(in: catalog) == .unknownProject)
+        model.edit?.projectID = catalog.projects.first?.id
+        #expect(model.edit?.openProblem(in: catalog) == nil)
+    }
+
     @Test func aFailedEditRequestDoesNotOpenLater() async {
         let model = await openModel()
         model.selection = nil
@@ -185,18 +307,19 @@ private final class Vault: Sendable {
         #expect(model.sheet == nil)
     }
 
-    @Test func emptyFieldsAreCaughtBeforeAnyWrite() async {
+    @Test func emptyFieldsAreCaughtBeforeAnyWrite() async throws {
         let model = await editing()
+        let catalog = try #require(model.store.phase.catalog)
         model.edit?.key = "  "
         await model.saveEdit()
-        #expect(model.edit?.openProblem == .emptyKey)
+        #expect(model.edit?.openProblem(in: catalog) == .emptyKey)
         model.edit?.key = "KEY"
-        #expect(model.edit?.openProblem == nil, "the message outlived the mistake")
+        #expect(model.edit?.openProblem(in: catalog) == nil, "the message outlived the mistake")
         model.edit?.newValue = ""
         await model.saveEdit()
-        #expect(model.edit?.openProblem == .emptyValue)
+        #expect(model.edit?.openProblem(in: catalog) == .emptyValue)
         model.edit?.newValue = "v"
-        #expect(model.edit?.openProblem == nil)
+        #expect(model.edit?.openProblem(in: catalog) == nil)
         #expect(vault.writes == 0)
     }
 
@@ -564,6 +687,172 @@ private final class Vault: Sendable {
         #expect(model.store.phase.catalog?.secrets.isEmpty == true)
         #expect(model.selection == nil)
         #expect(vault.writes == 1)
+    }
+
+    /// The save left, Hush locked, and it came back before the reply. An old version proves nothing yet.
+    @Test func aSaveStillOnItsWayStaysUnknownAfterTheUnlock() async {
+        let gate = Gate()
+        let sent = Gate()
+        let model = await openModel { request in
+            if case .update = request { await sent.open(); await gate.wait() }
+        }
+        model.beginEdit(Fixture.stripe.id)
+        model.edit?.note = "mine"
+        async let save: Void = model.saveEdit()
+        await sent.wait()
+        await leaveAndReturn(model)
+        #expect(model.edit?.isUnconfirmed == true)
+        #expect(model.edit?.canSave == false)
+
+        await gate.open()
+        await save
+        await model.checkUnconfirmedEdit()
+        #expect(model.sheet == nil)
+        #expect(vault.stripe?.note == "mine")
+        #expect(vault.writes == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func anUnknownDeleteIsNamedAfterTheUnlockWhileTheSecretIsStillThere(arrived: Bool) async {
+        let model = await openModel()
+        vault.fail(arrived ? .lostAfter : .lostBefore)
+        await model.delete(Fixture.stripe)
+        await leaveAndReturn(model)
+        #expect((model.deleteProblem?.secret.id == Fixture.stripe.id) == !arrived)
+        #expect(model.deleteProblem?.failure == nil)
+        #expect(vault.writes == 1)
+    }
+
+    @Test func aDeleteStillOnItsWayIsNamedAfterTheUnlock() async {
+        let gate = Gate()
+        let sent = Gate()
+        let model = await openModel { request in
+            if case .delete = request { await sent.open(); await gate.wait() }
+        }
+        async let delete: Void = model.delete(Fixture.stripe)
+        await sent.wait()
+        await leaveAndReturn(model)
+        #expect(model.deleteProblem?.secret.id == Fixture.stripe.id)
+        await gate.open()
+        await delete
+        await model.refresh()
+        #expect(model.store.phase.catalog?.secrets.isEmpty == true)
+    }
+
+    /// Bitwarden refused the delete, and the app left while the list was refreshed. Nothing is unknown.
+    @Test func aRefusedDeleteIsNotCalledUnknownAfterALock() async {
+        let (sent, gate) = (Gate(), Gate())
+        let isHeld = OSAllocatedUnfairLock(initialState: false)
+        let model = await openModel { request in
+            if case .catalog = request, isHeld.withLock({ $0 }) { await sent.open(); await gate.wait() }
+        }
+        vault.fail(.code("conflict"))
+        isHeld.withLock { $0 = true }
+        async let delete: Void = model.delete(Fixture.stripe)
+        await sent.wait()
+        isHeld.withLock { $0 = false }
+        await leaveAndReturn(model)
+        #expect(model.deleteProblem == nil)
+        await gate.open()
+        await delete
+        #expect(model.deleteProblem == nil)
+    }
+
+    /// Nothing else opens while a delete waits, so its answer always has a screen to show on.
+    @Test func noFormOpensWhileADeleteWaits() async {
+        let (sent, gate) = (Gate(), Gate())
+        let model = await openModel { request in
+            if case .delete = request { await sent.open(); await gate.wait() }
+        }
+        async let delete: Void = model.delete(Fixture.stripe)
+        await sent.wait()
+        model.openCreate()
+        #expect(model.sheet == nil)
+        model.beginEdit(Fixture.stripe.id)
+        #expect(model.sheet == nil)
+        await gate.open()
+        await delete
+        model.openCreate()
+        #expect(model.sheet == .create)
+    }
+
+    /// iOS drops an alert that comes up behind a sheet, so the answer waits until the sheet is gone.
+    @Test func theAnswerToADeleteWaitsForAnOpenSheet() async {
+        let (sent, gate) = (Gate(), Gate())
+        let model = await openModel { request in
+            if case .delete = request { await sent.open(); await gate.wait() }
+        }
+        vault.fail(.lostBefore)
+        async let delete: Void = model.delete(Fixture.stripe)
+        await sent.wait()
+        model.sheet = .settings
+        await gate.open()
+        await delete
+        #expect(model.deleteProblem != nil)
+        #expect(model.visibleDeleteProblem == nil)
+        model.sheet = nil
+        #expect(model.visibleDeleteProblem == nil, "the sheet is still on its way out")
+        model.sheetClosed()
+        #expect(model.visibleDeleteProblem != nil)
+    }
+
+    @Test func aDeleteDropsAnEditThatStillWaitsForItsSecret() async {
+        let model = await openModel()
+        model.selection = nil
+        model.beginEdit(Fixture.stripe.id)
+        vault.fail(.code("network"))
+        await model.delete(Fixture.stripe)
+        await model.loadDetail(Fixture.stripe.id)
+        #expect(model.sheet == nil)
+        #expect(model.visibleDeleteProblem?.failure == .network)
+    }
+
+    /// Two saves of one secret are on their way. The first reply says nothing about the second.
+    @Test func aSecondSaveStaysUnknownWhenTheFirstReplyArrives() async {
+        let (first, second, gateOne, gateTwo) = (Gate(), Gate(), Gate(), Gate())
+        let count = OSAllocatedUnfairLock(initialState: 0)
+        let model = await openModel { request in
+            guard case .update = request else { return }
+            if count.withLock({ $0 += 1; return $0 }) == 1 {
+                await first.open(); await gateOne.wait()
+            } else {
+                await second.open(); await gateTwo.wait()
+            }
+        }
+        vault.fail(.lostBefore)
+        model.beginEdit(Fixture.stripe.id)
+        model.edit?.note = "one"
+        async let saveOne: Void = model.saveEdit()
+        await first.wait()
+        model.lock()
+        await model.unlock()
+        model.selection = Fixture.stripe.id
+        await model.loadDetail(Fixture.stripe.id)
+        model.beginEdit(Fixture.stripe.id)
+        model.edit?.note = "two"
+        async let saveTwo: Void = model.saveEdit()
+        await second.wait()
+
+        await gateOne.open()
+        await saveOne
+        await leaveAndReturn(model)
+        #expect(model.edit?.note == "two")
+        #expect(model.edit?.isUnconfirmed == true)
+        await gateTwo.open()
+        await saveTwo
+        await model.checkUnconfirmedEdit()
+        #expect(model.edit?.notice == .notSaved)
+    }
+
+    /// Two spellings of one accented letter are equal text and different bytes.
+    @Test func aCheckComparesTheBytesOfAValue() async {
+        let model = await editing()
+        vault.setValue("caf\u{e9}")
+        model.edit?.newValue = "cafe\u{301}"
+        vault.fail(.lostBefore)
+        await model.saveEdit()
+        await model.checkUnconfirmedEdit()
+        #expect(model.edit?.notice == .notSaved)
     }
 
     @Test func aRefreshBringsTheOpenSecretUpToDateMasked() async {

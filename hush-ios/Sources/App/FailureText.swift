@@ -3,7 +3,7 @@ import UIKit
 
 /// Where a failure happened. The same failure reads differently on the connect screen and in the vault.
 enum FailureContext {
-    case connect, unlock, vault
+    case connect, unlock, vault, add
 }
 
 extension VaultFailure {
@@ -17,11 +17,13 @@ extension VaultFailure {
                 ? "Bitwarden rejected the saved access token. Replace it, or forget it and connect again."
                 : "Bitwarden did not accept this access token. Use a machine account access token from Secrets Manager."
         case .authentication:
-            context == .vault
+            context == .vault || context == .add
                 ? "Bitwarden ended the session. Lock and unlock to sign in again."
                 : "Sign in failed. The token may be expired or revoked, or it belongs to the other region."
         case .permission:
-            "This machine account does not have access to that project or secret."
+            context == .add
+                ? "Your access token cannot save in this project. In Bitwarden, give its machine account write access to the project, then try again."
+                : "This machine account does not have access to that project or secret."
         case .network:
             "Hush could not reach Bitwarden. Check your connection and the region."
         case .locked:

@@ -7,6 +7,7 @@ This is the contract between the Core files and the app views. Everything here l
 | File | What it owns |
 |---|---|
 | `Domain.swift` | IDs, `Region`, `VaultIdentity`, `Project`, `SecretSummary`, `Catalog`, `SecretDetail`, `NewSecret`, `SecretEdit`, `CreateAttempt`, `CreateOutcome`, `EditOutcome`, `DeleteOutcome`, `VaultFailure`, `SessionPhase`. Pure values. |
+| `ValueText.swift` | `ValueRecipe` makes a random value. `ValueText` finds stray ends and counts lines. Pure values. |
 | `BridgeWire.swift` | `BridgeRequest`, the JSON request encoder, and the reply decoder. No C. |
 | `SecretConnection.swift` | The `SecretConnection` protocol. Tests use a fake. |
 | `SDKConnection.swift` | Production `SecretConnection` over the `HushBridge` C module, and `VaultStore.live()`. The only file that imports `HushBridge`. |
@@ -58,7 +59,7 @@ struct NewSecret: Sendable {
 }
 ```
 
-Errors are checked in this order: key, value, project. Use `Invalid` to mark form fields.
+Errors are checked in this order: key, value, project. Use `Invalid` to mark form fields. `Invalid.isFixed` says whether the person fixed that field since.
 
 ## Session
 

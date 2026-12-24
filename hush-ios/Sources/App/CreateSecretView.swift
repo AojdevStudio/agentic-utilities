@@ -35,16 +35,12 @@ struct CreateSecretView: View {
                         .onSubmit { focus = .value }
                         .accessibilityIdentifier("draft-key")
                     fieldError(for: [.emptyKey])
+                    sameSecretNotice
 
-                    SecureField("Value", text: field(\.value))
-                        .font(.body.monospaced())
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .textContentType(.none)
-                        .focused($focus, equals: .value)
-                        .submitLabel(.next)
-                        .onSubmit { focus = .note }
-                        .accessibilityIdentifier("draft-value")
+                    ValueField(
+                        label: "Value", identifier: "draft-value", text: field(\.value),
+                        isHidden: field(\.isValueHidden), onCopy: model.copyTyped, focus: $focus, field: .value
+                    )
                     fieldError(for: [.emptyValue])
 
                     TextField("Note (optional)", text: field(\.note), axis: .vertical)
@@ -58,7 +54,7 @@ struct CreateSecretView: View {
 
                 if let failure = model.draft.failure {
                     Section {
-                        FailureMessage(failure: failure, context: .vault)
+                        FailureMessage(failure: failure, context: .add)
                         Text("Your draft is kept. Nothing was saved.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -68,12 +64,11 @@ struct CreateSecretView: View {
             .hushListBackground()
             .navigationTitle("Add secret")
             .navigationBarTitleDisplayMode(.inline)
-            .interactiveDismissDisabled(model.isSaving)
+            .interactiveDismissDisabled(model.isSaving || model.draft.hasTypedText)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { model.cancelCreate() }
+                    DiscardButton(hasTypedText: model.draft.hasTypedText, identifier: "draft-cancel") { model.cancelCreate() }
                         .disabled(model.isSaving)
-                        .accessibilityIdentifier("draft-cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.isSaving ? "Saving" : "Save") { Task { await model.saveDraft() } }
@@ -94,8 +89,26 @@ struct CreateSecretView: View {
     }
 
     @ViewBuilder
+    private var sameSecretNotice: some View {
+        let same = model.draft.sameSecrets(in: catalog)
+        if let first = same.first {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("This project has \(same.count == 1 ? "a secret" : "\(same.count) secrets") with this key. Saving adds one more.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("draft-same-key")
+                if same.count == 1 {
+                    Button("Edit that one instead") { Task { await model.editInstead(first) } }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("draft-edit-instead")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
     private func fieldError(for cases: Set<NewSecret.Invalid>) -> some View {
-        if let invalid = model.draft.invalid, cases.contains(invalid) {
+        if let invalid = model.draft.openProblem(in: catalog), cases.contains(invalid) {
             Text(invalid.message)
                 .font(.footnote)
                 .foregroundStyle(.red)

@@ -30,10 +30,25 @@ enum DetailState: Equatable {
 struct Draft: Equatable {
     var key = ""
     var value = ""
+    var isValueHidden = false
     var note = ""
     var projectID: ProjectID?
     var invalid: NewSecret.Invalid?
     var failure: VaultFailure?
+
+    var hasTypedText: Bool { !key.isEmpty || !value.isEmpty || !note.isEmpty }
+
+    /// What the last save complained about, until the person fixes that field.
+    func openProblem(in catalog: Catalog) -> NewSecret.Invalid? {
+        invalid?.isFixed(key: key, value: value, projectID: projectID, in: catalog) == true ? nil : invalid
+    }
+
+    /// Secrets that this add would double. Bitwarden allows it, and then the two rows look the same.
+    func sameSecrets(in catalog: Catalog) -> [SecretSummary] {
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let projectID, !key.isEmpty else { return [] }
+        return catalog.secrets.filter { $0.key == key && $0.projectIDs.contains(projectID) }
+    }
 }
 
 /// What the person was in the middle of when the app went to the background. The next unlock puts it
@@ -43,6 +58,8 @@ private struct Unfinished {
     var draft: Draft?
     /// Set when the edit form was open.
     var edit: UnfinishedEdit?
+    /// Set when the result of a delete was not known.
+    var delete: SecretSummary?
     var selection: SecretID?
 }
 
@@ -89,7 +106,14 @@ extension SessionPhase {
     var isRevealed = false
     private(set) var copiedSecret: SecretID?
 
-    var sheet: Sheet?
+    var sheet: Sheet? {
+        didSet {
+            // An Edit that still waits for its secret gives way to whatever the person opened since.
+            guard sheet != nil else { return }
+            editRequest = nil
+            isSheetGone = false
+        }
+    }
     var draft = Draft()
     var isSaving = false
     var edit: EditDraft?
@@ -103,6 +127,18 @@ extension SessionPhase {
     var deleteTarget: SecretSummary?
     var isDeleting = false
     var deleteProblem: DeleteProblem?
+    /// False from the moment a sheet opens until it has left the screen. iOS drops an alert that comes up
+    /// behind a sheet, so an answer to a delete waits for that.
+    var isSheetGone = true
+    var visibleDeleteProblem: DeleteProblem? {
+        get { isSheetGone ? deleteProblem : nil }
+        set { deleteProblem = newValue }
+    }
+    /// A delete that waits for its reply.
+    var sentDelete: SecretSummary?
+    /// Saves that wait for their reply. A lock does not call them back, so it does not clear this.
+    /// It counts, because a second save of one secret can leave before the first reply is in.
+    @ObservationIgnored var savesOnTheWay: [SecretID: Int] = [:]
     private(set) var isRefreshing = false
     private(set) var vaultFailure: VaultFailure?
 
@@ -245,7 +281,10 @@ extension SessionPhase {
             // Unlike an add, an edit can be checked after the unlock: the secret has an ID to read.
             if isSaving { editing?.patch.isUnconfirmed = true }
         }
-        return Unfinished(draft: sheet == .create && !isSaving ? draft : nil, edit: editing, selection: selection)
+        let unknownDelete = sentDelete ?? deleteProblem.flatMap { $0.failure == nil ? $0.secret : nil }
+        return Unfinished(
+            draft: sheet == .create && !isSaving ? draft : nil, edit: editing, delete: unknownDelete, selection: selection
+        )
     }
 
     /// True when an edit came back and needs a read.
@@ -257,6 +296,10 @@ extension SessionPhase {
             return true
         }
         if let id = work.selection, catalog.secret(id) != nil { selection = id }
+        // Gone from the list means the delete worked. Otherwise it may still be on its way.
+        if let secret = work.delete, catalog.secret(secret.id) != nil {
+            deleteProblem = DeleteProblem(secret: secret, failure: nil)
+        }
         guard var draft = work.draft else { return false }
         if let project = draft.projectID, catalog.project(project) == nil {
             draft.projectID = nil
@@ -285,6 +328,7 @@ extension SessionPhase {
         epoch &+= 1
         detailGeneration &+= 1
         sheet = nil
+        isSheetGone = true
         draft = Draft()
         isSaving = false
         edit = nil
@@ -293,6 +337,7 @@ extension SessionPhase {
         isCheckingEdit = false
         deleteTarget = nil
         isDeleting = false
+        sentDelete = nil
         deleteProblem = nil
         isRefreshing = false
         vaultFailure = nil
@@ -389,7 +434,7 @@ extension SessionPhase {
     // MARK: Add
 
     func openCreate() {
-        guard case .unlocked(let catalog) = store.phase else { return }
+        guard !isDeleting, case .unlocked(let catalog) = store.phase else { return }
         if draft.projectID == nil {
             draft.projectID = projectFilter.flatMap { catalog.project($0)?.id }
                 ?? (catalog.projects.count == 1 ? catalog.projects.first?.id : nil)
@@ -407,6 +452,20 @@ extension SessionPhase {
     func cancelCreate() {
         draft = Draft()
         sheet = nil
+    }
+
+    /// Moves the typed value and note into the edit form of a secret that exists already.
+    func editInstead(_ secret: SecretSummary) async {
+        // A second tap comes when the draft is empty already. It must not replace the edit.
+        guard sheet == .create, !isSaving, let catalog = store.phase.catalog else { return }
+        let patch = SecretPatch(
+            note: draft.note.isEmpty ? nil : draft.note,
+            value: draft.value.isEmpty ? nil : draft.value,
+            isValueHidden: draft.isValueHidden && !draft.value.isEmpty
+        )
+        draft = Draft()
+        resume(UnfinishedEdit(id: secret.id, patch: patch), in: catalog)
+        await readHeldEdit()
     }
 
     /// Validates, then sends the create once. Never retries.
@@ -437,6 +496,7 @@ extension SessionPhase {
         case .unconfirmed:
             // The server may have it. Keep key and project for review, drop the value and note.
             draft.value = ""
+            draft.isValueHidden = false
             draft.note = ""
             sheet = nil
         }

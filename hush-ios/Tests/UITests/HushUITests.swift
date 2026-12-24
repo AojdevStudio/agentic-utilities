@@ -185,10 +185,9 @@ import XCTest
         let key = app.textFields["draft-key"]
         key.tap()
         key.typeText("HALF_TYPED")
-        let value = app.secureTextFields["draft-value"]
+        let value = element("draft-value")
         value.tap()
         value.typeText("placeholder-half")
-        let masked = value.value as? String
         let note = element("draft-note")
         note.tap()
         note.typeText("half a note")
@@ -206,7 +205,7 @@ import XCTest
         app.buttons["unlock-button"].tap()
         XCTAssertTrue(key.waitForExistence(timeout: patience), "the form did not come back")
         XCTAssertEqual(key.value as? String, "HALF_TYPED")
-        XCTAssertEqual(value.value as? String, masked)
+        XCTAssertEqual(value.value as? String, "placeholder-half")
         XCTAssertEqual(note.value as? String, "half a note")
         XCTAssertTrue(app.buttons["draft-project"].label.contains("Example Beta"))
         attachScreenshot("form-is-back")
@@ -334,6 +333,7 @@ import XCTest
         XCTAssertEqual(note.value as? String, "mine")
         attachScreenshot("read-only-edit")
         app.buttons["edit-cancel"].tap()
+        throwAway()
 
         let delete = app.buttons["delete-button"]
         XCTAssertTrue(delete.waitForExistence(timeout: patience))
@@ -344,6 +344,67 @@ import XCTest
         XCTAssertTrue(problem.waitForExistence(timeout: patience))
         problem.buttons["OK"].firstMatch.tap()
         XCTAssertTrue(delete.exists)
+    }
+
+    /// The value box keeps line breaks, hides the text, and makes a value. Cancel asks first.
+    func testTheValueBoxAndTheDiscardQuestion() {
+        launch("saved")
+        unlock()
+        app.buttons["add-button"].tap()
+        let value = element("draft-value")
+        XCTAssertTrue(value.waitForExistence(timeout: patience))
+        value.tap()
+        value.typeText("line-one\nline-two")
+        XCTAssertEqual(value.value as? String, "line-one\nline-two")
+
+        app.buttons["draft-value-hide"].tap()
+        XCTAssertTrue(element("draft-value-hidden").waitForExistence(timeout: patience))
+        XCTAssertEqual(element("draft-value-hidden").label, "Hidden, 17 characters on 2 lines")
+        XCTAssertFalse(value.exists)
+        app.buttons["draft-value-hide"].tap()
+        XCTAssertTrue(value.waitForExistence(timeout: patience))
+
+        app.buttons["draft-value-generate"].tap()
+        let made = value.value as? String ?? ""
+        XCTAssertEqual(made.count, 32)
+        app.buttons["draft-value-generate"].tap()
+        XCTAssertNotEqual(value.value as? String, made)
+        XCTAssertTrue(app.steppers["draft-value-length"].exists)
+        value.tap()
+        value.typeText("x")
+        XCTAssertFalse(app.steppers["draft-value-length"].exists, "a tap on Length would overwrite typed text")
+        app.buttons["draft-value-generate"].tap()
+        attachScreenshot("generated-value")
+
+        app.buttons["draft-cancel"].tap()
+        XCTAssertTrue(app.buttons["discard-confirm"].firstMatch.waitForExistence(timeout: patience))
+        attachScreenshot("discard-question")
+        throwAway()
+        XCTAssertTrue(value.waitForNonExistence(timeout: patience))
+    }
+
+    /// Bitwarden allows two secrets with one key. Hush says so and offers the first one.
+    func testAddingAnExistingKeyOffersTheEdit() {
+        launch("saved")
+        unlock()
+        app.buttons["add-button"].tap()
+        chooseProject("Example Beta")
+        let key = app.textFields["draft-key"]
+        key.tap()
+        key.typeText("SAMPLE_URL")
+        let value = element("draft-value")
+        value.tap()
+        value.typeText("typed-value")
+        XCTAssertTrue(element("draft-same-key").waitForExistence(timeout: patience))
+        attachScreenshot("same-key")
+        app.buttons["draft-edit-instead"].tap()
+
+        let newValue = element("edit-value")
+        XCTAssertTrue(newValue.waitForExistence(timeout: patience))
+        XCTAssertEqual(newValue.value as? String, "typed-value")
+        tapWhenEnabled(app.buttons["edit-save"])
+        XCTAssertTrue(element("detail-key").waitForExistence(timeout: patience))
+        XCTAssertTrue(element("detail-key").label.contains("SAMPLE_URL"))
     }
 
     /// Save turns the fields off. With the keyboard still up in the note field, that once froze the app.
@@ -374,7 +435,7 @@ import XCTest
         let key = app.textFields["draft-key"]
         key.tap()
         key.typeText("WITH_NOTE")
-        let value = app.secureTextFields["draft-value"]
+        let value = element("draft-value")
         value.tap()
         value.typeText("placeholder-note")
         let note = element("draft-note")
@@ -403,7 +464,7 @@ import XCTest
         XCTAssertEqual(element("draft-error").label, "Enter a value.")
         XCTAssertEqual(app.textFields["draft-key"].value as? String, "NEW_PLACEHOLDER")
 
-        let value = app.secureTextFields["draft-value"]
+        let value = element("draft-value")
         value.tap()
         value.typeText("placeholder-new")
         save.tap()
@@ -422,7 +483,7 @@ import XCTest
         let key = app.textFields["draft-key"]
         key.tap()
         key.typeText("LOST_PLACEHOLDER")
-        let value = app.secureTextFields["draft-value"]
+        let value = element("draft-value")
         value.tap()
         value.typeText("placeholder-lost")
         app.buttons["draft-save"].tap()
@@ -494,6 +555,12 @@ import XCTest
 
         element("settings-lock").tap()
         XCTAssertTrue(app.buttons["unlock-button"].waitForExistence(timeout: patience))
+    }
+
+    private func throwAway() {
+        let confirm = app.buttons["discard-confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: patience))
+        confirm.tap()
     }
 
     /// A row by the start of its label, which is the key.

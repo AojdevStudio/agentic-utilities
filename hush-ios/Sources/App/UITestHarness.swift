@@ -11,15 +11,28 @@ enum UITestHarness {
         case fresh
         /// A token is saved. Unlock succeeds without a prompt.
         case saved
+        /// Like `saved`, but the first device prompt is cancelled.
+        case cancelledUnlock
+        /// Like `saved`, but the second device prompt is cancelled.
+        case cancelledReturn
         /// Like `saved`, but every create is stored and its reply is lost.
         case lostCreateReply
+
+        /// Which device prompt the user cancels, counted from 1.
+        var cancelledLoad: Int? {
+            switch self {
+            case .cancelledUnlock: 1
+            case .cancelledReturn: 2
+            case .fresh, .saved, .lostCreateReply: nil
+            }
+        }
     }
 
     @MainActor static func store(environment: [String: String] = ProcessInfo.processInfo.environment) -> VaultStore? {
         guard let raw = environment["HUSH_UI_TEST_SCENARIO"], let scenario = Scenario(rawValue: raw) else { return nil }
         let server = FakeServer(losesCreateReply: scenario == .lostCreateReply)
         return VaultStore(
-            credentials: FakeCredentials(saved: scenario != .fresh),
+            credentials: FakeCredentials(saved: scenario != .fresh, cancelledLoad: scenario.cancelledLoad),
             deviceAuthenticator: FakeAuthenticator(),
             makeConnection: { _ in FakeConnection(server: server) }
         )
@@ -122,14 +135,22 @@ private final class FakeConnection: SecretConnection {
 
 private final class FakeCredentials: CredentialStore {
     private let saved: OSAllocatedUnfairLock<Credential?>
+    private let loads = OSAllocatedUnfairLock(initialState: 0)
+    private let cancelledLoad: Int?
 
-    init(saved: Bool) {
+    init(saved: Bool, cancelledLoad: Int?) {
+        self.cancelledLoad = cancelledLoad
         self.saved = OSAllocatedUnfairLock(initialState: saved ? Credential(token: "ui-test-placeholder", region: .us) : nil)
     }
 
     func hasCredential() async -> Bool { saved.withLock { $0 != nil } }
 
     func load() async throws(VaultFailure) -> Credential {
+        let load = loads.withLock { count in
+            count += 1
+            return count
+        }
+        if load == cancelledLoad { throw .deviceAuthenticationCancelled }
         guard let credential = saved.withLock({ $0 }) else { throw .notConfigured }
         return credential
     }

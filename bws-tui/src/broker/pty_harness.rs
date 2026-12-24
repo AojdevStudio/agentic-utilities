@@ -91,8 +91,17 @@ pub(super) struct Finished {
 
 impl Session {
     pub(super) fn start(socket: &Path, steps: Vec<Step>) -> Self {
+        Self::launch(socket, steps, false)
+    }
+
+    /// One program that opens a new connection for each step, as the TUI does.
+    pub(super) fn start_reconnecting(socket: &Path, steps: Vec<Step>) -> Self {
+        Self::launch(socket, steps, true)
+    }
+
+    fn launch(socket: &Path, steps: Vec<Step>, reconnect: bool) -> Self {
         let (master, slave) = open_pty();
-        let spec = serde_json::to_string(&(socket, steps)).unwrap();
+        let spec = serde_json::to_string(&(socket, steps, reconnect)).unwrap();
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
             .args([
@@ -207,9 +216,13 @@ fn helper_entry() {
     let Ok(spec) = std::env::var(HELPER_ENV) else {
         return;
     };
-    let (socket, steps): (PathBuf, Vec<Step>) = serde_json::from_str(&spec).unwrap();
+    let (socket, steps, reconnect): (PathBuf, Vec<Step>, bool) =
+        serde_json::from_str(&spec).unwrap();
     let mut client = client::Client::connect_to(&socket).unwrap();
-    for step in steps {
+    for (index, step) in steps.into_iter().enumerate() {
+        if reconnect && index > 0 {
+            client = client::Client::connect_to(&socket).unwrap();
+        }
         let mut keep: Vec<File> = Vec::new();
         let mut watched = None;
         for fd in &step.fds {

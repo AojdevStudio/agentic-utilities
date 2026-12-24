@@ -11,7 +11,7 @@ use super::run_harness::tempdir;
 fn one_password_covers_the_next_copies_and_reveals_of_that_program() {
     let dir = tempdir("human-remember");
     let (vault, auth) = (vault(), FakeAuth::new());
-    let (socket, daemon) = human_daemon(&dir, vault.clone(), auth.clone(), 1);
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), auth.clone(), 3);
     let copy = |name: &str| tty(Operation::Copy { secret: key(name) });
     let steps = vec![
         copy("TOKEN"),
@@ -20,7 +20,7 @@ fn one_password_covers_the_next_copies_and_reveals_of_that_program() {
             secret: key("TOKEN"),
         }),
     ];
-    let mut session = Session::start(&socket, steps);
+    let mut session = Session::start_reconnecting(&socket, steps);
     session.expect("Password for", 1);
     session.type_keys(&format!("{PASSWORD}\r"));
     session.expect("press Enter", 1);

@@ -33,6 +33,8 @@ import XCTest
         launch("fresh")
         let token = app.secureTextFields["token-field"]
         XCTAssertTrue(token.waitForExistence(timeout: patience))
+        XCTAssertTrue(element("open-bitwarden").exists)
+        attachScreenshot("connect-steps")
         type("placeholder-token", into: token)
         app.buttons["connect-button"].tap()
         XCTAssertTrue(app.buttons["add-button"].waitForExistence(timeout: patience))

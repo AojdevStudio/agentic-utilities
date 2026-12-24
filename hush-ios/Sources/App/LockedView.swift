@@ -7,6 +7,7 @@ struct LockedView: View {
     @State private var confirmingForget = false
 
     private var isUnlocking: Bool { model.store.phase == .unlocking }
+    private var isOffline: Bool { model.unlockFailure == .network }
 
     var body: some View {
         NavigationStack {
@@ -25,7 +26,10 @@ struct LockedView: View {
                     Button {
                         Task { await model.unlock() }
                     } label: {
-                        Label(isUnlocking ? "Unlocking" : "Unlock", systemImage: "faceid")
+                        Label(
+                            isUnlocking ? "Unlocking" : isOffline ? "Try again" : "Unlock",
+                            systemImage: isOffline ? "arrow.clockwise" : "faceid"
+                        )
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)

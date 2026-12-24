@@ -25,6 +25,14 @@ struct ConnectView: View {
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                 }
 
+                Section("Where to get the token") {
+                    step(1, "In Bitwarden Secrets Manager, open Machine accounts and pick one, or make a new one.")
+                    step(2, "Give it access to your projects. Can read, write lets Hush add and change secrets.")
+                    step(3, "Under Access tokens, create one and copy it.")
+                    Link(destination: region.webVault) { Label("Open Bitwarden", systemImage: "arrow.up.right.square") }
+                        .accessibilityIdentifier("open-bitwarden")
+                }
+
                 Section {
                     SecureField("Access token", text: $model.tokenDraft)
                         .textInputAutocapitalization(.never)
@@ -36,6 +44,15 @@ struct ConnectView: View {
                         .onSubmit(connect)
                         .disabled(model.isConnecting)
                         .accessibilityIdentifier("token-field")
+                    // The system button pastes without the "Allow Paste" question.
+                    PasteButton(payloadType: String.self) { copied in
+                        guard let first = copied.first else { return }
+                        model.tokenDraft = first.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                    .buttonBorderShape(.capsule)
+                    .tint(.hushTint)
+                    .disabled(model.isConnecting)
+                    .accessibilityIdentifier("token-paste")
                     Picker("Region", selection: $region) {
                         ForEach(Region.allCases, id: \.self) { region in
                             Text(region.name).tag(region)
@@ -44,7 +61,7 @@ struct ConnectView: View {
                     .disabled(model.isConnecting)
                     .accessibilityIdentifier("region-picker")
                 } footer: {
-                    Text("Use a machine account access token from Secrets Manager, not your password or a personal API key. Hush keeps it in this device's Keychain behind Face ID or your passcode.")
+                    Text("Not your password or a personal API key. Hush keeps the token in this device's Keychain behind Face ID or your passcode.")
                 }
 
                 Section {
@@ -79,8 +96,18 @@ struct ConnectView: View {
         }
         .onAppear {
             region = savedRegion
-            tokenFocused = true
+            // The keyboard would cover the steps on a first visit.
+            tokenFocused = model.isReplacingToken
         }
+    }
+
+    private func step(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(number).").foregroundStyle(.secondary).monospacedDigit()
+            Text(text)
+        }
+        .font(.callout)
+        .accessibilityElement(children: .combine)
     }
 
     private func connect() {

@@ -13,6 +13,7 @@ This is the contract between the Core files and the app views. Everything here l
 | `SDKConnection.swift` | Production `SecretConnection` over the `HushBridge` C module, and `VaultStore.live()`. The only file that imports `HushBridge`. |
 | `VaultStore.swift` | `@MainActor @Observable` session state. The only object views call for vault work. |
 | `DeviceSecurity.swift` | `Credential`, `CredentialStore`, `KeychainCredentialStore`, `DeviceAuthenticator`, `LocalDeviceAuthenticator`. |
+| `PinStore.swift` | The IDs of pinned secrets in `UserDefaults`. Never a key, a value or a note. |
 | `Clipboard.swift` | `@MainActor` local, expiring pasteboard copy. |
 | `PinStore.swift` | The IDs of pinned secrets in `UserDefaults`. Never a key, a value or a note. |
 
@@ -97,7 +98,7 @@ enum SessionPhase: Hashable, Sendable {
 
 ### What each call does
 
-- `connect`: signs in with the token, loads the catalog, asks for device authentication, then saves token and region as one Keychain record. The record is saved only when all four steps pass. Any failure leaves the old saved credential as it was. Callable from `.disconnected` or `.locked` (replace a token). On success the phase is `.unlocked`.
+- `connect`: asks for device authentication, signs in with the token, loads the catalog, then saves token and region as one Keychain record. The prompt comes first, so nobody else can use a token that waits on the connect screen. The record is saved only when all four steps pass. Any failure leaves the old saved credential as it was. Callable from `.disconnected` or `.locked` (replace a token). On success the phase is `.unlocked`.
 - `unlock`: reads the saved credential (this shows the device authentication prompt), signs in, and loads the catalog. A cancelled prompt throws `.deviceAuthenticationCancelled` and keeps the credential. A rejected token throws `.invalidToken` and keeps the credential. Offer `forget()` then `connect` to replace it.
 - `refresh`: reloads the catalog. Needs `.unlocked`.
 - `read`: fetches one secret with its value. No value is cached. The catalog row takes the key and project of the read. Throws `.missing` when the secret is gone or out of reach.

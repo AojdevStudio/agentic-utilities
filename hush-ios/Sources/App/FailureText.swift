@@ -25,13 +25,19 @@ extension VaultFailure {
                 ? "Your access token cannot save in this project. In Bitwarden, give its machine account write access to the project, then try again."
                 : "This machine account does not have access to that project or secret."
         case .network:
-            "Hush could not reach Bitwarden. Check your connection and the region."
+            switch context {
+            case .connect: "Hush could not reach Bitwarden. Check your connection and the region."
+            case .unlock: "Hush could not reach Bitwarden. It keeps no secrets on this device, so it needs a connection to open."
+            case .vault, .add: "Hush could not reach Bitwarden. Check your connection, then try again."
+            }
         case .locked:
             "Hush locked. Unlock to continue."
         case .notConfigured:
             "No access token is saved on this device. Connect again."
         case .deviceAuthenticationCancelled:
-            "Unlock was cancelled."
+            context == .connect
+                ? "Hush did not sign in, because the Face ID or passcode prompt was cancelled."
+                : "Unlock was cancelled."
         case .deviceAuthenticationUnavailable:
             "Hush needs a device passcode. Turn on a passcode in Settings, then try again."
         case .deviceAuthenticationFailed:
@@ -87,6 +93,14 @@ extension Region {
         switch self {
         case .us: "United States"
         case .eu: "European Union"
+        }
+    }
+
+    /// Bitwarden's web app for this region.
+    var webVault: URL {
+        switch self {
+        case .us: URL(string: "https://vault.bitwarden.com")!
+        case .eu: URL(string: "https://vault.bitwarden.eu")!
         }
     }
 

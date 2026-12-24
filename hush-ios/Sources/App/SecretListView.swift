@@ -123,10 +123,23 @@ struct SecretListView: View {
     @ViewBuilder
     private func emptyState(rows: [SecretSummary]) -> some View {
         if rows.isEmpty {
-            if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
-                ContentUnavailableView("No secrets", systemImage: "key")
-            } else {
+            if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                 ContentUnavailableView.search(text: model.query)
+            } else if catalog.projects.isEmpty {
+                ContentUnavailableView {
+                    Label("No projects", systemImage: "folder")
+                } description: {
+                    Text("Your access token cannot open any project yet. In Bitwarden, give its machine account access to one, then refresh. Or make a new project here.")
+                } actions: {
+                    Button("Refresh") { Task { await model.refresh() } }.buttonStyle(.borderedProminent)
+                    NewProjectButton(model: model)
+                }
+            } else if model.store.pendingCreate == nil {
+                ContentUnavailableView {
+                    Label("No secrets", systemImage: "key")
+                } actions: {
+                    Button("Add secret") { model.openCreate() }.buttonStyle(.borderedProminent)
+                }
             }
         }
     }

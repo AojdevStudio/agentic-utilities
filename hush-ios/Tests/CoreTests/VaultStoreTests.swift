@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import Hush
 
@@ -43,12 +44,17 @@ import Testing
 
         #expect(store.phase == .disconnected)
         #expect(credentials.saved == nil)
-        #expect(authenticator.prompts == 0)
+        #expect(authenticator.prompts == 1)
         #expect(backend.connections.allSatisfy { $0.isClosed })
     }
 
-    @Test func cancelledDeviceAuthKeepsTheOldCredential() async {
-        let backend = FakeBackend()
+    /// Someone else can hold the phone while a typed token waits on the connect screen.
+    @Test func cancelledDeviceAuthSendsNothingAndKeepsTheOldCredential() async {
+        let sent = OSAllocatedUnfairLock(initialState: 0)
+        let backend = FakeBackend { request in
+            sent.withLock { $0 += 1 }
+            return request.isCatalog ? Reply.catalog(Fixture.catalog) : Reply.login()
+        }
         let credentials = FakeCredentialStore(saved: saved)
         let store = makeStore(
             backend, credentials: credentials,
@@ -62,7 +68,21 @@ import Testing
 
         #expect(store.phase == .locked)
         #expect(credentials.saved == saved)
+        #expect(sent.withLock { $0 } == 0, "the token left before the prompt")
         #expect(backend.connections.allSatisfy { $0.isClosed })
+    }
+
+    /// The app leaves the screen while it looks for the saved token at launch. #147
+    @Test func aLockDuringLaunchStillFindsTheSavedToken() async {
+        let credentials = SlowCredentialStore(saved: saved)
+        let store = VaultStore(credentials: credentials, deviceAuthenticator: FakeDeviceAuthenticator(),
+                               makeConnection: FakeBackend().factory)
+        async let restore: Void = store.restore()
+        await credentials.asked.wait()
+        store.lock()
+        await credentials.answer.open()
+        await restore
+        #expect(store.phase == .locked)
     }
 
     // MARK: Stale results
@@ -364,4 +384,23 @@ import Testing
         #expect(await store.create(try draft()) == .rejected(.locked))
         #expect(backend.createCount == 0)
     }
+}
+
+/// Holds the answer to "is a token saved" until the test lets it go.
+private final class SlowCredentialStore: CredentialStore {
+    let asked = Gate()
+    let answer = Gate()
+    private let saved: Credential
+
+    init(saved: Credential) { self.saved = saved }
+
+    func hasCredential() async -> Bool {
+        await asked.open()
+        await answer.wait()
+        return true
+    }
+
+    func load() async throws(VaultFailure) -> Credential { saved }
+    func save(_ credential: Credential) async throws(VaultFailure) {}
+    func delete() async throws(VaultFailure) {}
 }

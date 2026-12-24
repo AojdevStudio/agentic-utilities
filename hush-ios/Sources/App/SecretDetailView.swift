@@ -69,30 +69,7 @@ private struct DetailFields: View {
 
             Section {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("Value")
-                        Spacer()
-                        Button {
-                            model.isRevealed.toggle()
-                        } label: {
-                            Label(model.isRevealed ? "Hide" : "Reveal", systemImage: model.isRevealed ? "eye.slash" : "eye")
-                        }
-                        .buttonStyle(.borderless)
-                        .keyboardShortcut("r", modifiers: [.command, .shift])
-                        .layoutPriority(1)
-                        .accessibilityIdentifier("reveal-button")
-                        Button {
-                            model.copyValue()
-                        } label: {
-                            Label("Copy", systemImage: "doc.on.doc")
-                        }
-                        .buttonStyle(.borderless)
-                        .keyboardShortcut("c", modifiers: [.command, .shift])
-                        .padding(.leading, 12)
-                        .layoutPriority(1)
-                        .accessibilityIdentifier("copy-button")
-                    }
-                    .labelStyle(.titleAndIcon)
+                    valueHeader
                     valueText
                     if model.copiedSecret == detail.id {
                         Text("Copied. Clears in 30 seconds.")
@@ -117,6 +94,48 @@ private struct DetailFields: View {
                 }
             }
         }
+    }
+
+    /// One line when it fits. Narrow columns and large text sizes stack the actions below the label.
+    private var valueHeader: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text("Value")
+                Spacer()
+                HStack(spacing: 20) { revealButton; copyButton }.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Value")
+                HStack(spacing: 20) { revealButton; copyButton }.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Value")
+                revealButton
+                copyButton
+            }
+        }
+        .buttonStyle(.borderless)
+        .labelStyle(.titleAndIcon)
+    }
+
+    private var revealButton: some View {
+        Button {
+            model.isRevealed.toggle()
+        } label: {
+            Label(model.isRevealed ? "Hide" : "Reveal", systemImage: model.isRevealed ? "eye.slash" : "eye")
+        }
+        .keyboardShortcut("r", modifiers: [.command, .shift])
+        .accessibilityIdentifier("reveal-button")
+    }
+
+    private var copyButton: some View {
+        Button {
+            model.copyValue()
+        } label: {
+            Label("Copy", systemImage: "doc.on.doc")
+        }
+        .keyboardShortcut("c", modifiers: [.command, .shift])
+        .accessibilityIdentifier("copy-button")
     }
 
     /// The masked form never contains the value, not even its length.

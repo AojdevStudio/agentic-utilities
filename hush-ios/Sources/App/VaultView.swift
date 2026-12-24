@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The unlocked vault. iPhone is a search-first stack. iPad is projects, secrets, and detail.
+/// The unlocked vault. Compact width is a search-first stack. Regular width is projects, secrets, and detail.
 /// Both read the same selection, so a size class change keeps the open secret.
 struct VaultView: View {
     @Bindable var model: AppModel

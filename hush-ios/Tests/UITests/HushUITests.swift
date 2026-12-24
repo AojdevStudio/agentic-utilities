@@ -62,25 +62,39 @@ import XCTest
         XCTAssertNotEqual(element("detail-value").label, firstValue)
     }
 
-    /// In a regular width window the list and the detail sit side by side in both orientations. The
-    /// list is never hidden and never covers the detail. Portrait on an open iPhone Duo is the
-    /// narrowest full-screen window with regular width.
+    /// In a regular width window the list and the detail sit side by side, tall or wide. The list is
+    /// never hidden and never covers the detail. Portrait on an open iPhone Duo is the
+    /// narrowest full-screen window with regular width. XCTest cannot rotate an open Duo (iOS 27.2), so
+    /// there this checks only the pose the simulator is in. Run it once per pose.
     func testListAndDetailShareARegularWidthWindow() throws {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
         launch("saved")
-        app.buttons["unlock-button"].tap()
-        let placeholder = app.staticTexts["No secret selected"]
-        guard placeholder.waitForExistence(timeout: 5) else {
+        let unlock = app.buttons["unlock-button"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 5))
+        unlock.tap()
+        // Only the compact layout has this menu. It appears with the list, so check it first.
+        if app.buttons["project-filter"].waitForExistence(timeout: 3) {
             throw XCTSkip("Compact width shows one column.")
         }
+        let placeholder = app.staticTexts["No secret selected"]
+        XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
+        let window = app.windows.firstMatch
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            let wasTall = window.frame.height > window.frame.width
             XCUIDevice.shared.orientation = orientation
-            let name = orientation.isPortrait ? "portrait" : "landscape"
+            let turned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                MainActor.assumeIsolated { (window.frame.height > window.frame.width) != wasTall }
+            }, object: nil)
+            _ = XCTWaiter().wait(for: [turned], timeout: 4)
+            let shape = window.frame.height > window.frame.width ? "tall" : "wide"
             let row = rows().element(boundBy: 0)
-            XCTAssertTrue(row.waitForExistence(timeout: 5), "the list is hidden in \(name)")
-            attachScreenshot("columns-\(name)")
-            XCTAssertGreaterThanOrEqual(placeholder.frame.minX, row.frame.maxX, "the list covers the detail in \(name)")
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "the list is hidden in a \(shape) window")
+            attachScreenshot("columns-\(shape)")
+            XCTAssertTrue(row.isHittable, "the list is off screen in a \(shape) window")
+            // An overlaid list dims the detail, so its content takes no taps.
+            XCTAssertTrue(placeholder.isHittable, "the detail is covered in a \(shape) window")
+            XCTAssertGreaterThanOrEqual(placeholder.frame.minX, row.frame.maxX, "the list covers the detail in a \(shape) window")
         }
     }
 

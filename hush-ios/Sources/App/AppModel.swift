@@ -178,11 +178,10 @@ extension SessionPhase {
         forgetFailure = nil
         do throws(VaultFailure) {
             try await store.unlock()
-            resumeUnfinished()
+            if resumeUnfinished() { await readHeldEdit() }
         } catch {
             if started == epoch { unlockFailure = error }
         }
-        await readHeldEdit()
     }
 
     func beginReplacingToken() {
@@ -249,18 +248,23 @@ extension SessionPhase {
         return Unfinished(draft: sheet == .create && !isSaving ? draft : nil, edit: editing, selection: selection)
     }
 
-    private func resumeUnfinished() {
-        guard let work = unfinished, let catalog = store.phase.catalog else { return }
+    /// True when an edit came back and needs a read.
+    private func resumeUnfinished() -> Bool {
+        guard let work = unfinished, let catalog = store.phase.catalog else { return false }
         unfinished = nil
-        if let editing = work.edit { return resume(editing, in: catalog) }
+        if let editing = work.edit {
+            resume(editing, in: catalog)
+            return true
+        }
         if let id = work.selection, catalog.secret(id) != nil { selection = id }
-        guard var draft = work.draft else { return }
+        guard var draft = work.draft else { return false }
         if let project = draft.projectID, catalog.project(project) == nil {
             draft.projectID = nil
             draft.invalid = .unknownProject
         }
         self.draft = draft
         sheet = .create
+        return false
     }
 
     /// Scene is on its way out, or covered by a system prompt. Do not start a prompt now. It would fail
@@ -358,6 +362,8 @@ extension SessionPhase {
         } catch {
             guard request == detailGeneration, selection == id, !Task.isCancelled else { return }
             detail = .failed(id, error)
+            // A later Try again only shows the secret. It must not open a form nobody asked for by then.
+            editRequest = nil
         }
     }
 

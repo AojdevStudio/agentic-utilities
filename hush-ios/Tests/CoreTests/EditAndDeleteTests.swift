@@ -158,6 +158,33 @@ private final class Vault: Sendable {
         #expect(model.sheet == nil, "an edit the person walked away from opened later")
     }
 
+    /// On a wide screen the list stays usable while the secret loads.
+    @Test func aLateEditDoesNotReplaceAnotherSheet() async {
+        let model = await openModel()
+        model.selection = nil
+        model.beginEdit(Fixture.stripe.id)
+        model.openCreate()
+        model.draft.key = "NEW_ONE"
+        await model.loadDetail(Fixture.stripe.id)
+        #expect(model.sheet == .create)
+        #expect(model.draft.key == "NEW_ONE")
+        #expect(model.edit == nil)
+        model.cancelCreate()
+        await model.retryDetail()
+        #expect(model.sheet == nil, "the old request came back later")
+    }
+
+    @Test func aFailedEditRequestDoesNotOpenLater() async {
+        let model = await openModel()
+        model.selection = nil
+        vault.failReads("network")
+        model.beginEdit(Fixture.stripe.id)
+        await model.loadDetail(Fixture.stripe.id)
+        vault.failReads(nil)
+        await model.retryDetail()
+        #expect(model.sheet == nil)
+    }
+
     @Test func emptyFieldsAreCaughtBeforeAnyWrite() async {
         let model = await editing()
         model.edit?.key = "  "

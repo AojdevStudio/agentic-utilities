@@ -24,7 +24,7 @@ struct EditSecretView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if draft.heldPatch != nil {
+                if draft.heldPatch != nil || (model.isCheckingEdit && draft.notice == nil) {
                     Section { heldView }
                 } else if let notice = draft.notice {
                     Section { noticeView(notice) }
@@ -139,7 +139,9 @@ struct EditSecretView: View {
         switch notice {
         case .failure(let failure):
             FailureMessage(failure: failure, context: .vault)
-            Text("Your changes are still here. Nothing was saved.")
+            Text(failure == .missing
+                ? "Your changes are still here, so you can copy them."
+                : "Your changes are still here. Nothing was saved.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         case .newerVersion:

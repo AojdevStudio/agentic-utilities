@@ -148,6 +148,8 @@ extension AppModel {
     func openRequestedEdit() {
         guard let id = editRequest, case .loaded(let detail) = detail, detail.id == id else { return }
         editRequest = nil
+        // On a wide screen the person can open another sheet while the secret loads. That one stays.
+        guard sheet == nil else { return }
         present(detail, patch: .none)
     }
 
@@ -160,7 +162,7 @@ extension AppModel {
 
     /// The sheet can also close by a swipe, which does not clear the draft.
     func sheetClosed() {
-        if sheet != .edit { edit = nil }
+        if sheet != .edit, edit != nil { cancelEdit() }
     }
 
     /// Brings an unfinished edit back after the unlock, in an open form.

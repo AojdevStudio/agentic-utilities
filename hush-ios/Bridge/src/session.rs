@@ -1,11 +1,12 @@
 //! One SDK client, one async runtime, and the lock state for a session.
 
 use std::io;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bitwarden::secrets_manager::projects::ProjectsListRequest;
 use bitwarden::secrets_manager::secrets::{
-    SecretCreateRequest, SecretGetRequest, SecretIdentifiersRequest, SecretResponse,
+    SecretCreateRequest, SecretGetRequest, SecretIdentifiersRequest, SecretPutRequest,
+    SecretResponse, SecretsDeleteRequest,
 };
 use bitwarden::secrets_manager::{
     AccessToken, AccessTokenLoginRequest, ClientSettings, DeviceType, SecretsManagerClient,
@@ -14,10 +15,12 @@ use tokio::runtime::{Builder, Runtime};
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::classify::{Failure, create_code, failure, login_code, read_code};
-use crate::request::{NewSecret, Request};
+use crate::classify::{
+    Failure, before_write_code, create_code, failure, login_code, read_code, write_code,
+};
+use crate::request::{DeleteTarget, NewSecret, Request, SecretEdit};
 use crate::response::{
-    Catalog, Data, ErrorCode, LoginData, ProjectSummary, SecretDetail, SecretSummary,
+    Catalog, Data, DeletedSecret, ErrorCode, LoginData, ProjectSummary, SecretDetail, SecretSummary,
 };
 
 /// Client settings for region 0 (US cloud) or 1 (EU cloud).
@@ -83,6 +86,8 @@ impl Session {
             (Request::Create(secret), Some(organization)) => {
                 self.create(organization, secret).map_err(create_code)
             }
+            (Request::Update(edit), Some(organization)) => self.update(organization, edit),
+            (Request::Delete(target), Some(_)) => self.delete(target),
         }
     }
 
@@ -147,12 +152,73 @@ impl Session {
     }
 
     fn read(&self, id: Uuid) -> Result<Data, Failure> {
+        let secret = self.fetch(id, Instant::now() + self.deadline)?;
+        Ok(Data::Secret(secret))
+    }
+
+    fn fetch(&self, id: Uuid, until: Instant) -> Result<SecretDetail, Failure> {
         let secrets = self.client.secrets();
-        let secret = self.run(async {
+        let secret = self.run_until(until, async {
             let response = secrets.get(&SecretGetRequest { id }).await;
             response.map_err(|error| failure(&error))
         })?;
-        Ok(Data::Secret(detail(secret)))
+        Ok(detail(secret))
+    }
+
+    /// Reads, compares, then sends exactly one update. The provider replaces
+    /// every field, so a kept value travels from the read into the write and
+    /// never crosses the C boundary. The server has no conditional write, so a
+    /// change that lands between the read and the write is not seen.
+    fn update(&self, organization_id: Uuid, mut edit: SecretEdit) -> Result<Data, ErrorCode> {
+        let until = Instant::now() + self.deadline;
+        let mut current = self.fetch(edit.id, until).map_err(before_write_code)?;
+        if current.revision != edit.revision {
+            return Err(ErrorCode::Conflict);
+        }
+        let value = edit.value.as_mut().unwrap_or(&mut current.value);
+        let mut request = SecretPutRequest {
+            id: edit.id,
+            organization_id,
+            key: edit.key,
+            value: std::mem::take(&mut **value),
+            note: std::mem::take(&mut *edit.note),
+            project_ids: edit.project_id.map(|project| vec![project]),
+        };
+        let secrets = self.client.secrets();
+        let outcome = self.run_until(until, async {
+            let response = secrets.update(&request).await;
+            response.map_err(|error| failure(&error))
+        });
+        request.value.zeroize();
+        request.note.zeroize();
+        Ok(Data::Secret(detail(outcome.map_err(write_code)?)))
+    }
+
+    /// Deletes only the secret the person confirmed: same ID, key, and project.
+    fn delete(&self, target: DeleteTarget) -> Result<Data, ErrorCode> {
+        let until = Instant::now() + self.deadline;
+        let current = self.fetch(target.id, until).map_err(before_write_code)?;
+        if current.key != target.key || current.project_id != target.project_id {
+            return Err(ErrorCode::Conflict);
+        }
+        let secrets = self.client.secrets();
+        let request = SecretsDeleteRequest {
+            ids: vec![target.id],
+        };
+        let outcome = self.run_until(until, async {
+            let response = secrets.delete(request).await;
+            response.map_err(|error| failure(&error))
+        });
+        let results = outcome.map_err(write_code)?.data;
+        // The server answers 200 and reports a refusal per secret.
+        match results.iter().find(|result| result.id == target.id) {
+            Some(result) => match result.error.as_deref() {
+                None | Some("") => Ok(Data::Deleted(DeletedSecret { id: target.id })),
+                Some("access denied") => Err(ErrorCode::ReadOnly),
+                Some(_) => Err(ErrorCode::UnknownWrite),
+            },
+            None => Err(ErrorCode::UnknownWrite),
+        }
     }
 
     /// Sends exactly one create. The SDK response is the round trip proof.
@@ -176,8 +242,17 @@ impl Session {
 
     /// Runs SDK work on the session runtime under the session deadline.
     fn run<T>(&self, work: impl Future<Output = Result<T, Failure>>) -> Result<T, Failure> {
+        self.run_until(Instant::now() + self.deadline, work)
+    }
+
+    /// Lets a call with two requests share one deadline.
+    fn run_until<T>(
+        &self,
+        until: Instant,
+        work: impl Future<Output = Result<T, Failure>>,
+    ) -> Result<T, Failure> {
         self.runtime.block_on(async {
-            let outcome = tokio::time::timeout(self.deadline, work).await;
+            let outcome = tokio::time::timeout_at(until.into(), work).await;
             outcome.unwrap_or(Err(Failure::Timeout))
         })
     }
@@ -191,6 +266,7 @@ fn detail(secret: SecretResponse) -> SecretDetail {
         key,
         value,
         note,
+        revision_date,
         ..
     } = secret;
     SecretDetail {
@@ -199,5 +275,6 @@ fn detail(secret: SecretResponse) -> SecretDetail {
         value: Zeroizing::new(value),
         note: Zeroizing::new(note),
         project_id,
+        revision: revision_date.to_rfc3339(),
     }
 }

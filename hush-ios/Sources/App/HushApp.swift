@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct HushApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model: AppModel
     @AppStorage(AppearanceKey.darkMode) private var darkMode = false
     @Environment(\.scenePhase) private var scenePhase

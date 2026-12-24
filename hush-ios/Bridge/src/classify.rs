@@ -101,6 +101,26 @@ pub fn create_code(failure: Failure) -> ErrorCode {
     }
 }
 
+/// Codes for the read that comes before an edit or a delete. The token could
+/// list this secret, so a refusal here means that it is gone.
+pub fn before_write_code(failure: Failure) -> ErrorCode {
+    match read_code(failure) {
+        ErrorCode::Permission => ErrorCode::Missing,
+        code => code,
+    }
+}
+
+/// Codes for the write of an edit or a delete. The read before it worked, so a
+/// refusal means that the token may not write. Anything that may have changed
+/// the secret is `UnknownWrite`.
+pub fn write_code(failure: Failure) -> ErrorCode {
+    match create_code(failure) {
+        ErrorCode::Permission => ErrorCode::ReadOnly,
+        ErrorCode::UnknownCreate => ErrorCode::UnknownWrite,
+        code => code,
+    }
+}
+
 /// Statuses with their own code. Other statuses fall back per operation.
 fn status_code(status: u16) -> Option<ErrorCode> {
     match status {

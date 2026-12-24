@@ -55,13 +55,26 @@ struct SecretListView: View {
         Section {
             ForEach(rows) { secret in
                 let row = SecretRow(secret: secret, catalog: catalog, showsID: sharedKeys.contains(secret.key))
-                if selectsInPlace {
-                    row.tag(secret.id)
-                } else {
-                    NavigationLink(value: secret.id) { row }
+                Group {
+                    if selectsInPlace {
+                        row.tag(secret.id)
+                    } else {
+                        NavigationLink(value: secret.id) { row }
+                    }
                 }
+                .swipeActions(edge: .trailing) { rowActions(secret) }
+                .contextMenu { rowActions(secret) }
             }
         }
+    }
+
+    /// The delete button has no destructive role, because that role removes the row before the question is answered.
+    @ViewBuilder
+    private func rowActions(_ secret: SecretSummary) -> some View {
+        Button { model.askToDelete(secret.id) } label: { Label("Delete", systemImage: "trash") }
+            .tint(.red)
+        Button { model.beginEdit(secret.id) } label: { Label("Edit", systemImage: "pencil") }
+            .tint(.hushTint)
     }
 
     @ViewBuilder

@@ -132,6 +132,39 @@ import Observation
         }
     }
 
+    /// Sends one edit. The bridge checks the revision first, so a newer version is never overwritten.
+    func update(_ edit: SecretEdit) async -> EditOutcome {
+        guard let (connection, started) = try? activeSession() else { return .rejected(.locked) }
+        do {
+            let reply = try await connection.send(.update(edit))
+            guard started == generation else { return .unconfirmed }
+            let detail = try BridgeWire.decode(BridgeWire.DetailData.self, from: reply).detail
+            if case .unlocked(let current) = phase { phase = .unlocked(current.adding(detail.summary)) }
+            return .saved(detail)
+        } catch {
+            guard started == generation else { return .unconfirmed }
+            let failure = failure(for: error)
+            return Self.provesNothingWritten(error) ? .rejected(failure) : .unconfirmed
+        }
+    }
+
+    /// Sends one delete. It goes ahead only while the secret still has the key and project of `secret`.
+    func delete(_ secret: SecretSummary) async -> DeleteOutcome {
+        guard let (connection, started) = try? activeSession() else { return .rejected(.locked) }
+        do {
+            let reply = try await connection.send(.delete(secret))
+            guard started == generation else { return .unconfirmed }
+            let deleted = try BridgeWire.decode(BridgeWire.DeletedData.self, from: reply)
+            guard deleted.id == secret.id else { throw BridgeError.malformed }
+            if case .unlocked(let current) = phase { phase = .unlocked(current.removing(secret.id)) }
+            return .deleted
+        } catch {
+            guard started == generation else { return .unconfirmed }
+            let failure = failure(for: error)
+            return Self.provesNothingWritten(error) ? .rejected(failure) : .unconfirmed
+        }
+    }
+
     func acknowledgePendingCreate() throws(VaultFailure) {
         guard let attempt = pendingCreate else { return }
         guard case .unlocked = phase, vaultIdentity == attempt.vaultIdentity,

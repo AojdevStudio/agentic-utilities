@@ -12,7 +12,7 @@ nonisolated enum Fixture {
     static let catalog = Catalog(projects: [infra, cafe], secrets: [stripe, infraDatabase, cafeDatabase])
 
     static let stripeDetail = SecretDetail(
-        id: stripe.id, key: stripe.key, value: "sk_test_value", note: "rotate yearly", projectID: cafe.id
+        id: stripe.id, key: stripe.key, value: "sk_test_value", note: "rotate yearly", projectID: cafe.id, revision: "1"
     )
 }
 
@@ -39,6 +39,7 @@ nonisolated enum Reply {
             "value": detail.value,
             "note": detail.note,
             "projectID": detail.projectID.map { $0.rawValue.uuidString as Any } ?? NSNull(),
+            "revision": detail.revision,
         ])
     }
 
@@ -51,6 +52,7 @@ typealias Responder = @Sendable (BridgeRequest) async throws -> Data
 
 nonisolated extension BridgeRequest {
     var isCreate: Bool { if case .create = self { true } else { false } }
+    var isWrite: Bool { switch self { case .create, .update, .delete: true; default: false } }
     var isCatalog: Bool { if case .catalog = self { true } else { false } }
 }
 
@@ -62,8 +64,14 @@ nonisolated func standardReply(_ request: BridgeRequest) -> Data {
     case .read(let id): id == Fixture.stripe.id ? Reply.detail(Fixture.stripeDetail) : Reply.error("invalid_request")
     case .create(let draft):
         Reply.detail(SecretDetail(
-            id: SecretID(UUID()), key: draft.key, value: draft.value, note: draft.note ?? "", projectID: draft.projectID
+            id: SecretID(UUID()), key: draft.key, value: draft.value, note: draft.note ?? "", projectID: draft.projectID, revision: "1"
         ))
+    case .update(let edit):
+        Reply.detail(SecretDetail(
+            id: edit.id, key: edit.key, value: edit.value ?? Fixture.stripeDetail.value, note: edit.note,
+            projectID: edit.projectID, revision: edit.revision + "+"
+        ))
+    case .delete(let secret): Reply.ok(["id": secret.id.rawValue.uuidString])
     }
 }
 

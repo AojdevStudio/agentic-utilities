@@ -97,8 +97,9 @@ list. It never fetches secret values or notes.
 { "op": "read", "id": "<uuid>" }
 ```
 
-Data: `{ "id", "key", "value", "note", "projectID" }`. `projectID` is a UUID
-string or `null`.
+Data: `{ "id", "key", "value", "note", "projectID", "revision" }`. `projectID` is
+a UUID string or `null`. `revision` is opaque text that changes with every write
+to the secret.
 
 ### create
 
@@ -109,7 +110,41 @@ string or `null`.
 Data: the same shape as `read`. A success response is the SDK round trip
 result. The bridge does not add a second read.
 
-The bridge never retries `create`, and the SDK adds no retry middleware.
+The bridge never retries `create`, `update`, or `delete`, and the SDK adds no
+retry middleware.
+
+### update
+
+```json
+{ "op": "update", "id": "<uuid>", "revision": "...", "key": "...", "value": "...", "note": "...", "projectID": "<uuid>" }
+```
+
+Data: the same shape as `read`.
+
+- `value` is optional. Without it the stored value stays. The provider replaces
+  every field on an update, so the bridge reads the value and sends it back. The
+  kept value never crosses the C boundary.
+- `projectID` may be `null` or absent, which leaves the secret without a project.
+- The bridge reads the secret first and compares `revision`. A difference returns
+  `conflict` with no write. The server has no conditional write, so a change that
+  lands between that read and the write is not seen.
+- A replaced value does not enter the version history of Bitwarden, because the
+  SDK does not send the flag for it.
+
+### delete
+
+```json
+{ "op": "delete", "id": "<uuid>", "key": "...", "projectID": "<uuid>" }
+```
+
+Data: `{ "id": "<uuid>" }`
+
+`key` and `projectID` are what the person confirmed. The bridge reads the secret
+first. If either differs, it returns `conflict` with no write. Bitwarden moves a
+deleted secret to the trash for 30 days. Only an organization owner or admin can
+restore it, in the web app. A machine account cannot.
+
+`update` and `delete` make two requests under one 30 second deadline.
 
 ## Limits
 
@@ -135,13 +170,18 @@ validator uses.
 | `authentication` | The identity server rejected the token, or the API returned 401. |
 | `permission` | The API returned 403 or 404. |
 | `network` | Transport failure, deadline passed, a 5xx status, or another 4xx status. Safe to retry for login, catalog, and read. |
-| `locked` | catalog, read, or create before a successful login. |
+| `locked` | Any data operation before a successful login. |
 | `unknown_create` | create may or may not have stored the secret: transport failure, deadline passed, a 5xx status, or a failure after the server answered. Never retry automatically. Refresh metadata and let the user decide. |
+| `missing` | update or delete: the read before the write returned 403 or 404. The secret is gone, or the token lost access to it. Nothing was written. |
+| `conflict` | update or delete: the secret is not the version, or not the key and project, that the request names. Nothing was written. |
+| `read_only` | update or delete: the read worked and the write was refused. The token may not write to the secret or to the new project. Nothing was written. |
+| `unknown_write` | update or delete may or may not have gone through, for the same reasons as `unknown_create`. Never retry automatically. Read the secret or refresh the catalog to find out. |
 | `internal` | Unexpected SDK output, a panic, or a poisoned session. |
 
-For `create`, these outcomes are definite and mean nothing was stored:
-`invalid_request`, `authentication`, `permission`, `locked`, and `network`
-for a 4xx status other than 400, 401, 403, and 404.
+For a write, these outcomes are definite and mean nothing changed:
+`invalid_request`, `authentication`, `permission`, `locked`, `missing`,
+`conflict`, `read_only`, and `network`. A write returns `network` only for a 4xx
+status without its own code, or when the read before it failed.
 
 ## Safety
 

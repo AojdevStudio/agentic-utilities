@@ -216,6 +216,113 @@ import XCTest
         XCTAssertTrue(element("detail-key").label.contains("HALF_TYPED"))
     }
 
+    /// Change a note without touching the value, replace a value from the list, then delete.
+    func testEditAndDeleteASecret() {
+        launch("saved")
+        unlock()
+        row("SAMPLE_URL").tap()
+        XCTAssertTrue(app.buttons["edit-button"].waitForExistence(timeout: patience))
+        tapWhenEnabled(app.buttons["edit-button"])
+        let note = element("edit-note")
+        XCTAssertTrue(note.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.buttons["edit-save"].isEnabled, "nothing changed yet")
+        XCTAssertFalse(app.textViews["edit-value"].exists)
+        note.tap()
+        note.typeText("edited note")
+        attachScreenshot("edit-form")
+        app.buttons["edit-save"].tap()
+        XCTAssertTrue(element("detail-note").waitForExistence(timeout: patience))
+        XCTAssertEqual(element("detail-note").label, "edited note")
+        element("reveal-button").tap()
+        XCTAssertEqual(element("detail-value").label, "placeholder-four")
+
+        backToTheList()
+        row("SAMPLE_URL").swipeLeft()
+        app.buttons["Edit"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["edit-replace-value"].waitForExistence(timeout: patience))
+        app.buttons["edit-replace-value"].tap()
+        let value = app.textViews["edit-value"]
+        XCTAssertTrue(value.waitForExistence(timeout: patience))
+        value.tap()
+        value.typeText("--placeholder \"new\"--\nsecond line")
+        attachScreenshot("edit-value")
+        app.buttons["edit-save"].tap()
+        XCTAssertTrue(element("detail-value-masked").waitForExistence(timeout: patience))
+        element("reveal-button").tap()
+        XCTAssertEqual(element("detail-value").label, "--placeholder \"new\"--\nsecond line", "the value changed on its way")
+
+        let delete = app.buttons["delete-button"]
+        if !delete.isHittable { app.swipeUp() }
+        delete.tap()
+        let question = app.alerts["Delete SAMPLE_URL?"]
+        XCTAssertTrue(question.waitForExistence(timeout: patience))
+        XCTAssertTrue(question.staticTexts.element(boundBy: 1).label.contains("Example Beta"))
+        attachScreenshot("delete-question")
+        question.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(delete.waitForExistence(timeout: patience))
+        delete.tap()
+        question.buttons["Delete"].firstMatch.tap()
+        XCTAssertTrue(delete.waitForNonExistence(timeout: patience))
+        XCTAssertTrue(app.buttons["add-button"].waitForExistence(timeout: patience))
+        XCTAssertFalse(row("SAMPLE_URL").exists)
+        XCTAssertEqual(element("list-status").label, "3 secrets")
+    }
+
+    /// The note changed elsewhere. Leave in the middle, come back, and save over the newer version.
+    func testAnEditSurvivesLeavingAndANewerVersion() {
+        launch("changedElsewhere")
+        unlock()
+        row("SAMPLE_URL").tap()
+        tapWhenEnabled(app.buttons["edit-button"])
+        let key = app.textFields["edit-key"]
+        XCTAssertTrue(key.waitForExistence(timeout: patience))
+        key.tap()
+        key.typeText("_MINE")
+        let typed = key.value as? String
+
+        leaveForTheHomeScreen()
+        app.activate()
+        XCTAssertTrue(key.waitForExistence(timeout: patience), "the edit did not come back")
+        XCTAssertEqual(key.value as? String, typed)
+
+        app.buttons["edit-save"].tap()
+        XCTAssertTrue(element("edit-notice").waitForExistence(timeout: patience))
+        XCTAssertEqual(key.value as? String, typed)
+        XCTAssertEqual(element("edit-note").value as? String, "note from someone else")
+        attachScreenshot("newer-version")
+        app.buttons["edit-save"].tap()
+        XCTAssertTrue(element("detail-note").waitForExistence(timeout: patience))
+        XCTAssertTrue(element("detail-key").label.hasSuffix(typed ?? "missing"))
+        XCTAssertEqual(element("detail-note").label, "note from someone else")
+    }
+
+    /// A read-only token cannot change or delete. Hush says why, and nothing is lost.
+    func testAReadOnlyTokenSaysWhy() {
+        launch("readOnly")
+        unlock()
+        row("SAMPLE_URL").tap()
+        tapWhenEnabled(app.buttons["edit-button"])
+        let note = element("edit-note")
+        XCTAssertTrue(note.waitForExistence(timeout: patience))
+        note.tap()
+        note.typeText("mine")
+        app.buttons["edit-save"].tap()
+        XCTAssertTrue(element("failure-message").waitForExistence(timeout: patience))
+        XCTAssertEqual(note.value as? String, "mine")
+        attachScreenshot("read-only-edit")
+        app.buttons["edit-cancel"].tap()
+
+        let delete = app.buttons["delete-button"]
+        XCTAssertTrue(delete.waitForExistence(timeout: patience))
+        if !delete.isHittable { app.swipeUp() }
+        delete.tap()
+        app.alerts["Delete SAMPLE_URL?"].buttons["Delete"].firstMatch.tap()
+        let problem = app.alerts["SAMPLE_URL was not deleted"]
+        XCTAssertTrue(problem.waitForExistence(timeout: patience))
+        problem.buttons["OK"].firstMatch.tap()
+        XCTAssertTrue(delete.exists)
+    }
+
     /// Empty save marks the field and keeps the draft. A good save opens the new secret, masked.
     func testAddValidatesThenOpensTheNewSecret() {
         launch("saved")
@@ -325,6 +432,23 @@ import XCTest
 
         element("settings-lock").tap()
         XCTAssertTrue(app.buttons["unlock-button"].waitForExistence(timeout: patience))
+    }
+
+    /// A row by the start of its label, which is the key.
+    private func row(_ key: String) -> XCUIElement {
+        rows().matching(NSPredicate(format: "label BEGINSWITH %@", key)).firstMatch
+    }
+
+    private func tapWhenEnabled(_ button: XCUIElement) {
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == true"), object: button)
+        XCTAssertEqual(XCTWaiter().wait(for: [enabled], timeout: patience), .completed)
+        button.tap()
+    }
+
+    /// One column pushes the secret, so the list is one step back. Two columns show both.
+    private func backToTheList() {
+        if !app.buttons["add-button"].exists { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssertTrue(app.buttons["add-button"].waitForExistence(timeout: patience))
     }
 
     private func leaveForTheHomeScreen() {

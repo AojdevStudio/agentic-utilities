@@ -40,11 +40,13 @@ struct VaultView: View {
             Group {
                 switch sheet {
                 case .create: CreateSecretView(model: model, catalog: catalog)
+                case .edit: if let draft = model.edit { EditSecretView(model: model, catalog: catalog, draft: draft) }
                 case .settings: SettingsView(model: model)
                 }
             }
             .privacyCovered()
         }
+        .modifier(DeleteAlerts(model: model, catalog: catalog))
     }
 
     /// The compact stack path is the selection: empty, or the one open secret.

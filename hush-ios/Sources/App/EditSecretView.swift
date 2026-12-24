@@ -1,0 +1,203 @@
+import SwiftUI
+
+/// Edit a secret. The stored value stays unless the person replaces it, and the form never shows it.
+/// Save sends once. There is no automatic retry.
+struct EditSecretView: View {
+    @Bindable var model: AppModel
+    let catalog: Catalog
+    let draft: EditDraft
+    @FocusState private var focus: Field?
+
+    private enum Field { case key, value, note }
+
+    /// The form closes by clearing the draft. Until the sheet is gone, it reads the last one.
+    private func field<Value>(_ path: WritableKeyPath<EditDraft, Value>) -> Binding<Value> {
+        Binding(get: { (model.edit ?? draft)[keyPath: path] }, set: { model.edit?[keyPath: path] = $0 })
+    }
+
+    private var isReplacingValue: Bool { draft.newValue != nil }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let notice = draft.notice {
+                    Section { noticeView(notice) }
+                }
+
+                Section {
+                    Picker("Project", selection: field(\.projectID)) {
+                        if draft.originalProjectID == nil { Text("No project").tag(ProjectID?.none) }
+                        ForEach(catalog.projects) { project in
+                            Text(project.name).tag(Optional(project.id))
+                        }
+                    }
+                    .accessibilityIdentifier("edit-project")
+                    fieldError(for: [.missingProject, .unknownProject])
+
+                    TextField("Key", text: field(\.key))
+                        .font(.body.monospaced())
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .key)
+                        .accessibilityIdentifier("edit-key")
+                    fieldError(for: [.emptyKey])
+
+                    TextField("Note (optional)", text: field(\.note), axis: .vertical)
+                        .lineLimit(2...6)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .note)
+                        .privacySensitive()
+                        .accessibilityIdentifier("edit-note")
+                }
+                .disabled(model.isSaving)
+
+                Section {
+                    valueRows
+                } footer: {
+                    if isReplacingValue {
+                        Text("Saving replaces the value. The old value cannot be brought back.")
+                    } else {
+                        Text("The value stays as it is.")
+                    }
+                }
+                .disabled(model.isSaving)
+            }
+            .hushListBackground()
+            .navigationTitle("Edit secret")
+            .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(model.isSaving || draft.isChanged)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { model.cancelEdit() }
+                        .disabled(model.isSaving)
+                        .accessibilityIdentifier("edit-cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(model.isSaving ? "Saving" : "Save") { Task { await model.saveEdit() } }
+                        .disabled(model.isSaving || !draft.isChanged || draft.isUnconfirmed)
+                        .keyboardShortcut("s", modifiers: .command)
+                        .accessibilityIdentifier("edit-save")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var valueRows: some View {
+        if isReplacingValue {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("New value").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+                ValueEditor(label: "New value", identifier: "edit-value", text: Binding(
+                    get: { model.edit?.newValue ?? "" },
+                    set: { text in if model.edit?.newValue != nil { model.edit?.newValue = text } }
+                ))
+                .focused($focus, equals: .value)
+                .privacySensitive()
+            }
+            fieldError(for: [.emptyValue])
+            Button("Keep the current value") {
+                model.edit?.newValue = nil
+                model.edit?.invalid = nil
+            }
+            .accessibilityIdentifier("edit-keep-value")
+        } else {
+            Button("Replace value") {
+                model.edit?.newValue = ""
+                focus = .value
+            }
+            .accessibilityIdentifier("edit-replace-value")
+        }
+    }
+
+    @ViewBuilder
+    private func noticeView(_ notice: EditNotice) -> some View {
+        switch notice {
+        case .failure(let failure):
+            FailureMessage(failure: failure, context: .vault)
+            Text("Your changes are still here. Nothing was saved.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        case .newerVersion:
+            note(
+                "This secret changed in Bitwarden while you were editing. Nothing was saved.",
+                "What you changed is still here, and the rest shows the newest version. Check it, then save."
+            )
+        case .unconfirmed:
+            note("Hush could not confirm the save.", "It may have gone through. Check before you change anything else.")
+            Button(model.isSaving ? "Checking" : "Check now") { Task { await model.checkUnconfirmedEdit() } }
+                .disabled(model.isSaving)
+                .accessibilityIdentifier("edit-check")
+        case .notSaved:
+            note("The save did not go through.", "Bitwarden still has the old version. Your changes are here, so you can save again.")
+        }
+    }
+
+    private func note(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: "exclamationmark.circle")
+            Text(detail)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("edit-notice")
+    }
+
+    @ViewBuilder
+    private func fieldError(for cases: Set<NewSecret.Invalid>) -> some View {
+        if let invalid = draft.invalid, cases.contains(invalid) {
+            Text(invalid.message)
+                .font(.footnote)
+                .foregroundStyle(.red)
+                .accessibilityIdentifier("edit-error")
+        }
+    }
+}
+
+/// The delete question, and the answer when a delete did not go through. Attached once, above both layouts.
+struct DeleteAlerts: ViewModifier {
+    @Bindable var model: AppModel
+    let catalog: Catalog
+
+    func body(content: Content) -> some View {
+        content
+            .alert(
+                "Delete \(model.deleteTarget?.key ?? "secret")?",
+                isPresented: Binding(get: { model.deleteTarget != nil }, set: { if !$0 { model.deleteTarget = nil } }),
+                presenting: model.deleteTarget
+            ) { secret in
+                Button("Delete", role: .destructive) { Task { await model.delete(secret) } }
+                    .accessibilityIdentifier("delete-confirm")
+                Button("Cancel", role: .cancel) {}
+            } message: { secret in
+                Text("""
+                \(place(of: secret)) Apps that use it will stop getting it.
+
+                Bitwarden keeps it in the trash for 30 days. Until then, an organization owner or admin can restore it in the Bitwarden web app. Hush cannot.
+                """)
+            }
+            .alert(item: $model.deleteProblem) { problem in
+                if let failure = problem.failure {
+                    Alert(
+                        title: Text("\(problem.key) was not deleted"),
+                        message: Text(failure.message(in: .vault)),
+                        dismissButton: .cancel(Text("OK"))
+                    )
+                } else {
+                    Alert(
+                        title: Text("Hush could not confirm the delete"),
+                        message: Text("\(problem.key) may or may not be deleted. Refresh to see if it is still there."),
+                        primaryButton: .default(Text("Refresh")) { Task { await model.refresh() } },
+                        secondaryButton: .cancel(Text("Not now"))
+                    )
+                }
+            }
+    }
+
+    private func place(of secret: SecretSummary) -> String {
+        guard let name = secret.projectIDs.first.flatMap({ catalog.project($0)?.name }) else {
+            return "It is not in a project."
+        }
+        return "It is in the project \(name)."
+    }
+}

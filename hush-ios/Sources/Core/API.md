@@ -41,6 +41,7 @@ struct Catalog: Hashable, Sendable {
 ```swift
 struct SecretDetail: Identifiable, Hashable, Sendable {
     let id: SecretID; let key: String; let value: String; let note: String; let projectID: ProjectID?
+    let revision: String   // opaque, changes with every write
 }
 ```
 
@@ -83,6 +84,8 @@ enum SessionPhase: Hashable, Sendable {
     func refresh() async throws(VaultFailure)
     func read(_ id: SecretID) async throws(VaultFailure) -> SecretDetail
     func create(_ draft: NewSecret) async -> CreateOutcome
+    func update(_ edit: SecretEdit) async -> EditOutcome
+    func delete(_ secret: SecretSummary) async -> DeleteOutcome
     func acknowledgePendingCreate() throws(VaultFailure)
     func lock()                                // synchronous
     func forget() async throws(VaultFailure)
@@ -96,6 +99,8 @@ enum SessionPhase: Hashable, Sendable {
 - `refresh`: reloads the catalog. Needs `.unlocked`.
 - `read`: fetches one secret with its value. Nothing is cached.
 - `create`: see below.
+- `update`: sends one `SecretEdit`. The bridge refuses a stale revision, so a newer version is never overwritten. A nil value keeps the stored one. Returns `.saved` with the new detail and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Read the secret and compare.
+- `delete`: sends one delete for the ID, key, and project of a `SecretSummary`. Returns `.deleted` and removes the row, `.rejected`, or `.unconfirmed`. Refresh to settle an unconfirmed one.
 - `lock`: sets the phase at once (`.locked`, or `.disconnected` when nothing is saved) and drops the live session. Calls still in flight cannot unlock or repopulate the store. Reads drop late values and throw `.locked`. Call it when the scene goes to the background. A create in flight ends `.unconfirmed` with its metadata attempt.
 - `forget`: drops the session and deletes the saved credential without contacting the server. Ends in `.disconnected`. It keeps any pending create attempt.
 
@@ -129,7 +134,7 @@ Rules:
 enum VaultFailure: Error, Hashable, Sendable {
     case invalidInput, invalidToken, authentication, permission, network, locked,
          notConfigured, deviceAuthenticationCancelled, deviceAuthenticationUnavailable,
-         deviceAuthenticationFailed, createPending, generic
+         deviceAuthenticationFailed, createPending, missing, conflict, readOnly, generic
 }
 ```
 

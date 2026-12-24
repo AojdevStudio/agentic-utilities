@@ -2,9 +2,9 @@
 //! so a client that changes the flags of the terminal it passed cannot hold
 //! a worker.
 
-use super::daemon_harness::{human_daemon, FakeAuth};
+use super::daemon_harness::human_daemon;
 use super::human_tests::{key, vault};
-use super::operation::Operation;
+use super::operation::{Operation, ValueChange, ValueSource};
 use super::pty_harness::{Fd, Session, Step};
 use super::run_harness::tempdir;
 use std::sync::mpsc::channel;
@@ -14,15 +14,18 @@ use std::time::Duration;
 fn a_client_clearing_its_terminal_flags_cannot_hold_a_worker() {
     let dir = tempdir("tty-owner");
     let vault = vault();
-    let (socket, daemon) = human_daemon(&dir, vault.clone(), FakeAuth::new(), 1);
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), 1);
     let step = Step {
-        op: Operation::Reveal {
+        op: Operation::Edit {
             secret: key("TOKEN"),
+            new_key: None,
+            note: None,
+            value: ValueChange::Replace(ValueSource::TtyPrompt),
         },
         fds: vec![Fd::TtyFlipper],
     };
     let mut session = Session::start(&socket, vec![step]);
-    session.expect("Password for", 1);
+    session.expect("New value for TOKEN", 1);
     std::thread::sleep(Duration::from_millis(100));
     session.type_keys("x");
     std::thread::sleep(Duration::from_millis(200));
@@ -38,5 +41,5 @@ fn a_client_clearing_its_terminal_flags_cannot_hold_a_worker() {
         returned,
         "the daemon worker stayed in a read on the terminal"
     );
-    assert_eq!(vault.fetch_count(), 0);
+    assert_eq!(vault.write_count(), 0);
 }

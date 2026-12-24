@@ -218,8 +218,7 @@ pub(crate) fn run_daemon(options: DaemonOptions) -> Result<()> {
         policy: Policy::load(&policy_path, options.dev_same_user)?,
         ..RunConfig::default()
     });
-    let auth = super::approve::platform_authenticator();
-    let human = Arc::new(HumanConfig::serving(auth, ceiling, MAX_CONNECTIONS));
+    let human = Arc::new(HumanConfig::serving(ceiling, MAX_CONNECTIONS));
     let listener = super::server::bind_listener(&options.socket)?;
     eprintln!("hush daemon listening on {}", options.socket.display());
     super::server::run_server(listener, backend, audit, ServeConfig::default(), run, human)

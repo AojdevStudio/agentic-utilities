@@ -13,6 +13,12 @@ import UIKit
         #expect(options[.expirationDate] as? Date == now.addingTimeInterval(30))
     }
 
+    @Test func copyLastsThirtySecondsOutsideUITests() {
+        #expect(Clipboard.defaultLifetime == .seconds(30))
+        #expect(UITestHarness.clipboard(environment: [:]) == nil)
+        #expect(UITestHarness.clipboard(environment: ["HUSH_UI_TEST_SCENARIO": "unknown"]) == nil)
+    }
+
     @Test func copiedValueIsGoneAfterTheLifetime() async throws {
         let pasteboard = UIPasteboard.withUniqueName()
         let clipboard = Clipboard(pasteboard: pasteboard, lifetime: .seconds(1))

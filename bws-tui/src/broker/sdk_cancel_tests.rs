@@ -4,7 +4,6 @@
 
 use super::backend::VaultBackend;
 use super::cancel_harness::Pending;
-use super::daemon_harness::FakeAuth;
 use super::fdpass_tests::pipe;
 use super::human::HumanConfig;
 use super::material::SecretMaterial;
@@ -96,7 +95,7 @@ fn piped_add(vault: Arc<SdkVault>) -> Pending {
         note: None,
         value: ValueSource::InputFd,
     };
-    let config = Arc::new(HumanConfig::new(FakeAuth::panicking()));
+    let config = Arc::new(HumanConfig::default());
     Pending::new(op, &[reader.as_fd()]).serve(vault, config)
 }
 
@@ -119,7 +118,7 @@ fn a_client_that_leaves_during_sdk_login_sends_no_write() {
     let reply = pending.reply_within(BOUND);
     std::thread::sleep(Duration::from_millis(1200));
     let cancelled = ResponseFrame::Refused {
-        refusal: Refusal::ApprovalCancelled,
+        refusal: Refusal::Cancelled,
     };
     assert_eq!(reply, Some(cancelled));
     assert_eq!(cloud.writes(), [], "a cancelled add reached the cloud");

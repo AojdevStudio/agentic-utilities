@@ -13,6 +13,8 @@ The token does not sync through iCloud or device backups. Locking clears the liv
 
 ## Use
 
+Hush asks for Face ID, Touch ID, or your passcode by itself when you open it or come back to it. It asks once per visit. After a cancelled prompt, or after you lock it yourself, tap Unlock.
+
 Search matches secret keys and project names. Project filters and selections use IDs, so equal names do not merge records. Open a row to fetch its value. Values start hidden. Copy is local to the device and expires after 30 seconds.
 
 Add a secret with a key, value, and project. Notes are optional. A definite rejection keeps the draft. If the server's response is uncertain, Hush does not retry the write. Refresh, inspect matching new records, and explicitly acknowledge the result before another create. A matching name is evidence to inspect, not proof of which request created it.

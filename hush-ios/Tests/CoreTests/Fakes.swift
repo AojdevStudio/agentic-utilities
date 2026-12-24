@@ -132,6 +132,7 @@ nonisolated final class FakeCredentialStore: CredentialStore {
     private struct State: Sendable {
         var saved: Credential?
         var loadFailure: VaultFailure?
+        var loads = 0
     }
 
     private let state: OSAllocatedUnfairLock<State>
@@ -141,11 +142,16 @@ nonisolated final class FakeCredentialStore: CredentialStore {
     }
 
     var saved: Credential? { state.withLock { $0.saved } }
+    /// Each load shows one device prompt.
+    var loads: Int { state.withLock { $0.loads } }
 
     func hasCredential() async -> Bool { saved != nil }
 
     func load() async throws(VaultFailure) -> Credential {
-        let current = state.withLock { $0 }
+        let current = state.withLock { state in
+            state.loads += 1
+            return state
+        }
         if let failure = current.loadFailure { throw failure }
         guard let saved = current.saved else { throw .notConfigured }
         return saved

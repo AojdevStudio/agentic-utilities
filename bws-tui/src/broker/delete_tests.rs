@@ -1,9 +1,8 @@
-//! A delete removes only the secret the human approved. The vault is read
+//! A delete removes only the secret the request resolved. The vault is read
 //! again under the mutation lock just before the write, so a secret renamed,
-//! moved, or removed while the password prompt waited is refused, and two
+//! moved, or removed while the delete waited is refused, and two
 //! daemon writes never overlap.
 
-use super::daemon_harness::{human_daemon, FakeAuth, PASSWORD};
 use super::human::HumanConfig;
 use super::human_tests::{key, vault, VALUE};
 use super::meta::SecretMeta;
@@ -15,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn delete_token() -> Vec<Step> {
     let op = Operation::Delete {
@@ -27,28 +26,41 @@ fn delete_token() -> Vec<Step> {
     }]
 }
 
-/// Delete TOKEN while `meanwhile` changes the vault during the password prompt.
+/// Delete TOKEN while `meanwhile` changes the vault. The held lock stops the
+/// delete after it resolved the secret and before it writes.
 fn delete_after(
     tag: &str,
     meanwhile: impl FnOnce(&FakeBackend),
 ) -> (Arc<FakeBackend>, Result<Outcome, Refusal>) {
     let dir = tempdir(tag);
     let vault = vault();
-    let (socket, daemon) = human_daemon(&dir, vault.clone(), FakeAuth::new(), 1);
-    let mut session = Session::start(&socket, delete_token());
-    session.expect("Password for", 1);
+    let human = Arc::new(HumanConfig::default());
+    let (socket, daemon) = serve_one(&dir, vault.clone(), human.clone());
+    let held = human.mutation.lock().unwrap();
+    let session = Session::start(&socket, delete_token());
+    wait_until_resolved(&dir);
     meanwhile(&vault);
-    session.type_keys(&format!("{PASSWORD}\r"));
+    drop(held);
     let mut done = session.finish();
     daemon.join().unwrap();
     (vault, done.results.remove(0).reply)
+}
+
+/// The daemon audits a delete once it has resolved the secret.
+fn wait_until_resolved(dir: &Path) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !std::fs::read_to_string(dir.join("audit.log")).is_ok_and(|log| log.contains("op=delete"))
+    {
+        assert!(Instant::now() < deadline, "the delete was never audited");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn change_token(vault: &FakeBackend, change: impl FnOnce(&mut SecretMeta)) {
     vault.outside_write(|secrets| change(&mut secrets.get_mut("s1").unwrap().0));
 }
 
-/// The approved secret is gone. Nothing was written and the value is kept.
+/// The chosen secret is gone. Nothing was written and the value is kept.
 fn assert_refused_and_kept(vault: &FakeBackend, reply: Result<Outcome, Refusal>) {
     let refused = Err(Refusal::NotFound {
         key: "TOKEN".into(),
@@ -87,7 +99,7 @@ fn an_unchanged_secret_is_deleted() {
 }
 
 #[test]
-fn a_secret_renamed_during_the_prompt_is_not_deleted() {
+fn a_secret_renamed_during_the_wait_is_not_deleted() {
     let (vault, reply) = delete_after("delete-renamed", |vault| {
         change_token(vault, |meta| meta.key = "RENAMED".into());
     });
@@ -95,7 +107,7 @@ fn a_secret_renamed_during_the_prompt_is_not_deleted() {
 }
 
 #[test]
-fn a_secret_moved_to_another_project_during_the_prompt_is_not_deleted() {
+fn a_secret_moved_to_another_project_during_the_wait_is_not_deleted() {
     let (vault, reply) = delete_after("delete-moved", |vault| {
         change_token(vault, |meta| {
             meta.project_id = Some("p2".into());
@@ -105,9 +117,9 @@ fn a_secret_moved_to_another_project_during_the_prompt_is_not_deleted() {
     assert_refused_and_kept(&vault, reply);
 }
 
-/// The prompt showed the project name, so a renamed project is a different approval.
+/// The user chose a secret by its project name, so a renamed project is a different choice.
 #[test]
-fn a_secret_whose_project_was_renamed_during_the_prompt_is_not_deleted() {
+fn a_secret_whose_project_was_renamed_during_the_wait_is_not_deleted() {
     let (vault, reply) = delete_after("delete-project-renamed", |vault| {
         change_token(vault, |meta| meta.project = Some("Renamed".into()));
     });
@@ -115,7 +127,7 @@ fn a_secret_whose_project_was_renamed_during_the_prompt_is_not_deleted() {
 }
 
 #[test]
-fn a_secret_removed_during_the_prompt_is_reported_missing() {
+fn a_secret_removed_during_the_wait_is_reported_missing() {
     let (vault, reply) = delete_after("delete-removed", |vault| {
         vault.outside_write(|secrets| {
             secrets.remove("s1");
@@ -131,12 +143,11 @@ fn a_secret_removed_during_the_prompt_is_reported_missing() {
 #[test]
 fn a_delete_waits_for_another_daemon_write() {
     let dir = tempdir("delete-serial");
-    let (vault, human) = (vault(), Arc::new(HumanConfig::new(FakeAuth::new())));
+    let (vault, human) = (vault(), Arc::new(HumanConfig::default()));
     let (socket, daemon) = serve_one(&dir, vault.clone(), human.clone());
     let held = human.mutation.lock().unwrap();
-    let mut session = Session::start(&socket, delete_token());
-    session.expect("Password for", 1);
-    session.type_keys(&format!("{PASSWORD}\r"));
+    let session = Session::start(&socket, delete_token());
+    wait_until_resolved(&dir);
     std::thread::sleep(Duration::from_millis(300));
     let early = vault.write_count();
     drop(held);
@@ -154,12 +165,11 @@ fn a_delete_waits_for_another_daemon_write() {
 #[test]
 fn a_delete_whose_client_leaves_while_waiting_for_the_lock_writes_nothing() {
     let dir = tempdir("delete-leave");
-    let (vault, human) = (vault(), Arc::new(HumanConfig::new(FakeAuth::new())));
+    let (vault, human) = (vault(), Arc::new(HumanConfig::default()));
     let (socket, daemon) = serve_one(&dir, vault.clone(), human.clone());
     let held = human.mutation.lock().unwrap();
     let mut session = Session::start(&socket, delete_token());
-    session.expect("Password for", 1);
-    session.type_keys(&format!("{PASSWORD}\r"));
+    wait_until_resolved(&dir);
     std::thread::sleep(Duration::from_millis(300));
     session.kill();
     let _ = session.finish();

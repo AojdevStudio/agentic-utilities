@@ -83,14 +83,19 @@ extension SessionPhase {
     private(set) var isRefreshing = false
     private(set) var vaultFailure: VaultFailure?
 
-    @ObservationIgnored private let clipboard = Clipboard()
+    @ObservationIgnored private let clipboard: Clipboard
+    /// The scene is on screen. The device prompt fails when it is not.
+    @ObservationIgnored private var isActive = false
+    /// The prompt may show by itself once per visit, so a cancelled prompt cannot loop.
+    @ObservationIgnored private var canPromptByItself = true
     /// Bumped whenever the vault view is cleared. Every async call compares against it.
     @ObservationIgnored private var epoch: UInt64 = 0
     /// Bumped for each detail request, so read A finishing after read B is dropped.
     @ObservationIgnored private var detailGeneration: UInt64 = 0
 
-    init(store: VaultStore) {
+    init(store: VaultStore, clipboard: Clipboard = Clipboard()) {
         self.store = store
+        self.clipboard = clipboard
     }
 
     var route: Route {
@@ -108,6 +113,15 @@ extension SessionPhase {
     func restore() async {
         await store.restore()
         hasRestored = true
+        await unlockByItself()
+    }
+
+    /// Shows the device prompt without a tap when a saved token is locked. The user's own Lock stays
+    /// locked until they leave the app.
+    func unlockByItself() async {
+        guard isActive, hasRestored, canPromptByItself, !isReplacingToken, store.phase == .locked else { return }
+        canPromptByItself = false
+        await unlock()
     }
 
     /// Connects with the typed token. Returns true on success so the view can remember the region.
@@ -124,6 +138,7 @@ extension SessionPhase {
             tokenDraft = ""
             isReplacingToken = false
             unlockFailure = nil
+            canPromptByItself = false
             return true
         } catch {
             if started == epoch { connectFailure = error }
@@ -168,6 +183,7 @@ extension SessionPhase {
 
     /// Locks now. Drops the detail, the draft, sheets, and our clipboard value.
     func lock() {
+        canPromptByItself = false
         store.lock()
         clearVault()
     }
@@ -177,14 +193,23 @@ extension SessionPhase {
     func enterBackground() {
         clipboard.release()
         lock()
+        isActive = false
+        canPromptByItself = true
         tokenDraft = ""
         isConnecting = false
         isReplacingToken = false
         connectFailure = nil
     }
 
+    /// Scene is on its way out, or covered by a system prompt. Do not start a prompt now. It would fail
+    /// and use up this visit's one.
+    func resignActive() {
+        isActive = false
+    }
+
     /// Scene is active again. Take back a copied value that is still on the pasteboard, so Lock clears it.
     func enterForeground() {
+        isActive = true
         clipboard.reclaim()
     }
 

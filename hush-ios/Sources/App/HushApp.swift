@@ -7,7 +7,7 @@ struct HushApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        _model = State(initialValue: AppModel(store: Self.makeStore()))
+        _model = State(initialValue: AppModel(store: Self.makeStore(), clipboard: Self.makeClipboard()))
     }
 
     var body: some Scene {
@@ -17,10 +17,14 @@ struct HushApp: App {
             .privacyCovered()
             .task { await model.restore() }
         Self.makeWindow(root)
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase, initial: true) { _, phase in
             // Inactive only covers the screen, so a Face ID prompt never locks the app it is unlocking.
+            if phase == .inactive { model.resignActive() }
             if phase == .background { model.enterBackground() }
-            if phase == .active { model.enterForeground() }
+            if phase == .active {
+                model.enterForeground()
+                Task { await model.unlockByItself() }
+            }
         }
     }
 
@@ -35,6 +39,13 @@ struct HushApp: App {
         if let store = UITestHarness.store() { return store }
         #endif
         return .live()
+    }
+
+    private static func makeClipboard() -> Clipboard {
+        #if DEBUG
+        if let clipboard = UITestHarness.clipboard() { return clipboard }
+        #endif
+        return Clipboard()
     }
 }
 

@@ -158,6 +158,182 @@ import UIKit
         #expect(model.store.phase.catalog != nil)
     }
 
+    // MARK: Leaving in the middle of something
+
+    /// An unlocked model with the add form open and every field filled.
+    private func modelWhileAdding(
+        backend: FakeBackend = FakeBackend(), loadFailure: VaultFailure? = nil
+    ) async throws -> (AppModel, FakeCredentialStore) {
+        let credentials = FakeCredentialStore(loadFailure: loadFailure)
+        let store = VaultStore(credentials: credentials, deviceAuthenticator: FakeDeviceAuthenticator(),
+                               makeConnection: backend.factory)
+        let model = AppModel(store: store)
+        model.enterForeground()
+        await model.restore()
+        model.tokenDraft = "0.test"
+        #expect(await model.connect(region: .us))
+        model.selection = Fixture.stripe.id
+        model.openCreate()
+        model.draft.key = "HALF_TYPED"
+        model.draft.value = "placeholder-half"
+        model.draft.note = "from the other app"
+        model.draft.projectID = Fixture.cafe.id
+        return (model, credentials)
+    }
+
+    private func leaveAndReturn(_ model: AppModel) async {
+        model.enterBackground()
+        model.enterForeground()
+        await model.unlockByItself()
+    }
+
+    @Test func leavingWhileAddingBringsTheFormBackAfterTheUnlock() async throws {
+        let (model, _) = try await modelWhileAdding()
+        let typed = model.draft
+
+        model.enterBackground()
+        #expect(model.store.phase == .locked)
+        #expect(model.sheet == nil)
+        #expect(model.draft == Draft(), "the typed text is reachable while locked")
+        #expect(model.selection == nil)
+
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(model.sheet == .create)
+        #expect(model.draft == typed)
+        #expect(model.selection == Fixture.stripe.id)
+        #expect(!model.isRevealed)
+        #expect(model.detail == .idle)
+    }
+
+    /// The form waits through a cancelled prompt, and through leaving again from the lock screen.
+    @Test func theFormSurvivesACancelledUnlock() async throws {
+        let (model, credentials) = try await modelWhileAdding(loadFailure: .deviceAuthenticationCancelled)
+        let typed = model.draft
+        await leaveAndReturn(model)
+        #expect(model.store.phase == .locked)
+        #expect(model.draft == Draft())
+        await leaveAndReturn(model)
+        #expect(model.store.phase == .locked)
+
+        credentials.allowLoads()
+        await model.unlock()
+        #expect(model.sheet == .create)
+        #expect(model.draft == typed)
+    }
+
+    enum Ending: CaseIterable { case lock, cancel, save }
+
+    /// A form that ended before the person left does not come back.
+    @Test(arguments: Ending.allCases)
+    func aFinishedFormStaysGone(ending: Ending) async throws {
+        let (model, _) = try await modelWhileAdding()
+        switch ending {
+        case .lock: model.lock()
+        case .cancel: model.cancelCreate()
+        case .save: await model.saveDraft()
+        }
+        await leaveAndReturn(model)
+        #expect(model.store.phase.catalog != nil)
+        #expect(model.sheet == nil)
+        #expect(model.draft == Draft())
+    }
+
+    enum Erasure: CaseIterable { case lock, forget, newToken }
+
+    /// The form waits behind the lock screen. Each of these erases it there, so a later unlock finds
+    /// nothing. The store locks itself before that unlock, because leaving again would replace the form.
+    @Test(arguments: Erasure.allCases)
+    func aWaitingFormIsErased(by erasure: Erasure) async throws {
+        let (model, credentials) = try await modelWhileAdding(loadFailure: .deviceAuthenticationCancelled)
+        await leaveAndReturn(model)
+        #expect(model.store.phase == .locked)
+        switch erasure {
+        case .lock:
+            model.lock()
+        case .forget:
+            await model.forget()
+            try await model.store.connect(token: "0.test", region: .us)
+        case .newToken:
+            model.beginReplacingToken()
+            model.tokenDraft = "0.other"
+            #expect(await model.connect(region: .us))
+        }
+        model.store.lock()
+        credentials.allowLoads()
+        await model.unlock()
+        #expect(model.store.phase.catalog != nil)
+        #expect(model.sheet == nil)
+        #expect(model.draft == Draft())
+        #expect(model.selection == nil)
+    }
+
+    /// The project can disappear while the app is away. The rest of the form stays, and it asks again.
+    @Test func aMissingProjectIsAskedForAgain() async throws {
+        let removed = OSAllocatedUnfairLock(initialState: false)
+        let backend = FakeBackend { request in
+            if request.isCatalog, removed.withLock({ $0 }) {
+                return Reply.catalog(Catalog(projects: [Fixture.infra], secrets: [Fixture.infraDatabase]))
+            }
+            return standardReply(request)
+        }
+        let (model, _) = try await modelWhileAdding(backend: backend)
+        removed.withLock { $0 = true }
+
+        await leaveAndReturn(model)
+        #expect(model.sheet == .create)
+        #expect(model.draft.projectID == nil)
+        #expect(model.draft.invalid == .unknownProject)
+        #expect(model.draft.key == "HALF_TYPED")
+        #expect(model.draft.value == "placeholder-half")
+        #expect(model.draft.note == "from the other app")
+        #expect(model.selection == nil, "the open secret is gone too")
+    }
+
+    /// A save that already left has no known result. The form must not come back and invite a second one.
+    @Test func leavingDuringASaveDoesNotBringTheFormBack() async throws {
+        let gate = Gate()
+        let backend = FakeBackend { request in
+            if case .create = request { await gate.wait() }
+            return standardReply(request)
+        }
+        let (model, _) = try await modelWhileAdding(backend: backend)
+        let save = Task { await model.saveDraft() }
+        _ = await backend.requests.next { if case .create = $0 { true } else { false } }
+
+        await leaveAndReturn(model)
+        await gate.open()
+        await save.value
+        #expect(model.store.phase.catalog != nil)
+        #expect(model.sheet == nil)
+        #expect(model.draft == Draft())
+        #expect(model.store.pendingCreate?.key == "HALF_TYPED")
+    }
+
+    /// The connect screen shows nothing from the vault, so it stays as it was, first run or replacing.
+    @Test(arguments: [false, true])
+    func leavingWhileTypingATokenKeepsIt(replacing: Bool) async {
+        let (saved, _) = savedModel(loadFailure: .deviceAuthenticationCancelled)
+        let model = replacing ? saved : AppModel(store: VaultStore(
+            credentials: FakeCredentialStore(), deviceAuthenticator: FakeDeviceAuthenticator(),
+            makeConnection: FakeBackend().factory))
+        model.enterForeground()
+        await model.restore()
+        if replacing { model.beginReplacingToken() }
+        model.tokenDraft = "0.half"
+
+        await leaveAndReturn(model)
+        #expect(model.route == .connect)
+        #expect(model.tokenDraft == "0.half")
+        #expect(model.isReplacingToken == replacing)
+
+        if replacing {
+            model.cancelReplacingToken()
+            #expect(model.route == .locked)
+            #expect(model.tokenDraft.isEmpty)
+        }
+    }
+
     @Test(arguments: [false, true])
     func refreshedProjectsKeepOnlyAnExistingFilter(removed: Bool) async throws {
         let refreshed = OSAllocatedUnfairLock(initialState: false)

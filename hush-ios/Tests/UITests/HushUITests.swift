@@ -160,11 +160,10 @@ import XCTest
         element("copy-button").tap()
         XCTAssertTrue(element("copied-status").waitForExistence(timeout: patience))
 
-        XCUIDevice.shared.press(.home)
-        let backgroundStates = [XCUIApplication.State.runningBackground, .runningBackgroundSuspended].map(\.rawValue)
-        let inBackground = XCTNSPredicateExpectation(predicate: NSPredicate(format: "state IN %@", backgroundStates), object: app)
-        XCTAssertEqual(XCTWaiter().wait(for: [inBackground], timeout: patience), .completed)
+        leaveForTheHomeScreen()
         app.activate()
+        XCTAssertTrue(element("detail-value-masked").waitForExistence(timeout: patience), "the open secret did not come back masked")
+        if !app.buttons["add-button"].exists { app.navigationBars.buttons.firstMatch.tap() }
         unlock()
         app.buttons["add-button"].tap()
         let key = app.textFields["draft-key"]
@@ -175,6 +174,46 @@ import XCTest
         XCTAssertTrue(paste.waitForExistence(timeout: patience), "the pasteboard is empty after leaving Hush")
         paste.tap()
         XCTAssertEqual(key.value as? String, copied)
+    }
+
+    /// Leave in the middle of an add. The lock screen shows none of it, and the unlock brings all of it back.
+    func testLeavingWhileAddingKeepsTheForm() {
+        launch("cancelledReturn")
+        unlock()
+        app.buttons["add-button"].tap()
+        chooseProject("Example Beta")
+        let key = app.textFields["draft-key"]
+        key.tap()
+        key.typeText("HALF_TYPED")
+        let value = app.secureTextFields["draft-value"]
+        value.tap()
+        value.typeText("placeholder-half")
+        let masked = value.value as? String
+        let note = element("draft-note")
+        note.tap()
+        note.typeText("half a note")
+
+        leaveForTheHomeScreen()
+        app.activate()
+
+        XCTAssertTrue(app.buttons["unlock-button"].waitForExistence(timeout: patience))
+        XCTAssertFalse(key.exists)
+        XCTAssertFalse(value.exists)
+        let typed = NSPredicate(format: "label CONTAINS 'HALF_TYPED' OR value CONTAINS 'HALF_TYPED'")
+        XCTAssertEqual(app.descendants(matching: .any).matching(typed).count, 0, "the draft is reachable while locked")
+        attachScreenshot("locked-mid-add")
+
+        app.buttons["unlock-button"].tap()
+        XCTAssertTrue(key.waitForExistence(timeout: patience), "the form did not come back")
+        XCTAssertEqual(key.value as? String, "HALF_TYPED")
+        XCTAssertEqual(value.value as? String, masked)
+        XCTAssertEqual(note.value as? String, "half a note")
+        XCTAssertTrue(app.buttons["draft-project"].label.contains("Example Beta"))
+        attachScreenshot("form-is-back")
+
+        app.buttons["draft-save"].tap()
+        XCTAssertTrue(element("detail-value-masked").waitForExistence(timeout: patience))
+        XCTAssertTrue(element("detail-key").label.contains("HALF_TYPED"))
     }
 
     /// Empty save marks the field and keeps the draft. A good save opens the new secret, masked.
@@ -286,6 +325,13 @@ import XCTest
 
         element("settings-lock").tap()
         XCTAssertTrue(app.buttons["unlock-button"].waitForExistence(timeout: patience))
+    }
+
+    private func leaveForTheHomeScreen() {
+        XCUIDevice.shared.press(.home)
+        let backgroundStates = [XCUIApplication.State.runningBackground, .runningBackgroundSuspended].map(\.rawValue)
+        let inBackground = XCTNSPredicateExpectation(predicate: NSPredicate(format: "state IN %@", backgroundStates), object: app)
+        XCTAssertEqual(XCTWaiter().wait(for: [inBackground], timeout: patience), .completed)
     }
 
     private func attachScreenshot(_ name: String) {

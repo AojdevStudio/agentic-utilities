@@ -92,6 +92,8 @@ pub(crate) enum Cmd {
     Install,
     /// Show install, service and credential status. Needs no root and no daemon.
     Status,
+    /// Verify and install the latest stable release, then check the restarted broker.
+    Update,
     /// Run the broker daemon. Hidden. See docs/adr/0002-hush-broker.md.
     #[command(hide = true)]
     Daemon {
@@ -161,6 +163,7 @@ pub(crate) fn run(command: Cmd) -> Result<()> {
         Cmd::Delete { key, project, yes } => human_cmd::delete(key, project, yes),
         Cmd::Install => crate::install::install(),
         Cmd::Status => crate::install::status(),
+        Cmd::Update => crate::install::update::run(),
         #[cfg(debug_assertions)]
         Cmd::Daemon {
             socket,

@@ -23,6 +23,9 @@ pub(crate) fn default_policy_path() -> PathBuf {
 pub(crate) struct Policy {
     #[serde(default)]
     pub require_hushrun: Vec<String>,
+    /// Opt in only on hosts where all local callers can share the broker's grants.
+    #[serde(default)]
+    pub macos_share_permissions: bool,
 }
 
 impl Policy {

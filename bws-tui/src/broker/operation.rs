@@ -176,6 +176,7 @@ pub(crate) enum Refusal {
     Descriptors {
         problem: DescriptorProblem,
     },
+    #[serde(rename = "approval_cancelled", alias = "cancelled")]
     Cancelled,
     InvalidValue {
         reason: String,

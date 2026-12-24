@@ -1,0 +1,33 @@
+# Updating Hush
+
+Run `hush update` from the system installation on Apple silicon or x86_64 GNU/Linux. It uses the OS copy of curl. The command may ask for sudo to change a root-owned program. Secret operations do not ask for a password. Check that your shell forwards commands to `/usr/local/bin/hush`. A Cargo copy earlier in PATH can hide the system installation.
+
+The updater needs a healthy, matching daemon. It checks the latest stable release, refuses to interrupt an active operation, installs the verified image and restarts the service. New requests receive a retry message during the swap. The service rebuilds its catalog, so allow time for the provider to answer. If startup fails, Hush restores the previous binary and checks the service again. A provider outage can prevent both versions from starting. Check `hush status` and the service logs if recovery fails.
+
+## First upgrade from 0.1.0
+
+That release has no updater or version handshake. Bootstrap once from a trusted administrator session. Verify the release manifest with an independently authenticated copy of the release public key and check the matching binary digest **before** staging it. Use a root-owned directory and reject writable ancestors and symlinks. Keep a protected copy of the old image.
+
+1. Stop callers, drain all runs, and check the service manager's main PID and its children. A restart interrupts broker traffic and can end those children.
+2. Stop the job with `sudo launchctl bootout system/hush` or `sudo systemctl stop hush.service`. Verify the old process has exited. On a Mac, only if no process holds the old socket and it is a socket in the protected broker directory, remove the stale `/var/run/hush/hush.sock`. A connection refusal alone does not establish this.
+3. Atomically rename the verified root-owned 0755 image into place on the same filesystem. Run `sudo launchctl bootstrap system /Library/LaunchDaemons/hush.plist` or `sudo systemctl start hush.service`.
+4. Verify the client and daemon versions and the binary match in `hush status`. If the daemon fails, stop it, restore the backup, start it and verify reachability before resuming callers. Older daemons report an unknown version.
+
+`hush install` leaves an already running service alone. Replacing the executable by hand leaves that service on old code.
+
+## Trust model
+
+The OS, administrator, local service manager and publisher's offline Ed25519 key are trusted. Local users, environment variables, the network, redirects, release storage and downloaded bytes are untrusted. A compromised signer or root account is outside this model. An attacker can block delivery or replay the current release to hide a newer one. The installed stable version is the downgrade floor.
+
+* The client elevates only the fixed system path. Root checks the executable and its ancestry with the installer's descriptor walk, including ownership, permissions, ACLs and hard links. No alternate URL, trust key, path or force flag is accepted.
+* The downloader clears the environment, disables curl configuration, restricts transport and redirects to HTTPS, and bounds time and bytes. It authenticates the exact manifest before parsing. The binary embeds the 32 raw public key bytes from `update.pub`. Only a stable release for this platform with a higher semantic version can be installed. Asset names are fixed. SHA-256 covers the complete executable. No archive extraction or downloaded executable probe occurs.
+* An exclusive activity lock spans the last health check, exchange, restart and recovery. Each operation takes a shared lock before work, including through child cleanup. The health query checks kernel peer credentials against the manager PID, the daemon image's device and inode, the activity lock identity and the expected version. It reads no secrets.
+* A separate socket lease records the socket identity. After a crash a new owner may reclaim its recorded refused socket. A busy unrecognized Mac socket stays in place.
+* The verified image goes to an exclusively created sibling, then an atomic exchange preserves the previous inode. A failed recovery, power loss or forced termination may leave `.hush-update` beside the binary. Never run it blindly. Stop callers, authenticate both images against their signed manifests and follow the bootstrap procedure to restore the chosen release. Remove the leftover only after recovery.
+
+## Release checklist
+
+1. Increment the package and lockfile version for every release. Never reuse a version. Build with `cargo build --release --locked` on each target. Use the tag format `bws-tui-v<VERSION>`.
+2. On macOS sign the final binary with the same Developer ID Application identity, identifier and hardened runtime options across releases. Check the designated requirement and strict signature. Test two different signed builds on the same protected folder and LAN destination before claiming permission continuity.
+3. For each target, name the image `hush-<target>` using `aarch64-apple-darwin` or `x86_64-unknown-linux-gnu`. Write a UTF-8 JSON object with exactly four strings, `version`, `target`, `sha256` (lowercase hex of the final bytes) and single-line `notes`. Sign the exact file as raw Ed25519 using the offline matching private key. For example, with OpenSSL 3 and shell variables set to the protected key and asset path, run `openssl pkeyutl -sign -rawin -inkey "$key" -in "$asset.json" -out "$asset.json.sig"`.
+4. Independently verify both signatures and hashes. Retain the previous release for recovery. After approval, attach each image, its appended `.json` and `.json.sig` files to the repository's latest stable GitHub release. Rotation requires a trusted transition release or a fresh authenticated bootstrap.

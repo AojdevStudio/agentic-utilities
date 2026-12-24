@@ -65,6 +65,8 @@ The official `bws` CLI already has the authentication and API access. What it do
 2. Stage the binary in a root-owned path and run `sudo /usr/local/bin/hush install`. It sets up the root service, the `hushrun` account, and the token. See [docs/install.md](docs/install.md) for the prerequisites, the token, and what it creates. `hush status` shows what is installed, with no root and no daemon.
 3. Run `hush`.
 
+Use [`hush update`](docs/updates.md) for verified upgrades and a checked restart. The first upgrade from 0.1.0 needs a one-time bootstrap.
+
 Without a reachable daemon, every command except `hush --help`, `hush install`, and `hush status` fails with an error that names the socket it tried.
 
 ## The interface

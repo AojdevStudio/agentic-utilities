@@ -99,6 +99,9 @@ fn status_reports_separate_facts_without_a_daemon_or_input() {
         "reachable",
         "credential",
         "authentication",
+        "client version",
+        "daemon version",
+        "daemon matches binary",
     ] {
         assert!(
             lines.iter().any(|line| line.starts_with(fact)),

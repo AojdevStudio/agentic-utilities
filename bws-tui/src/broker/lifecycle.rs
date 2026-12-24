@@ -59,11 +59,13 @@ pub(crate) fn admit() -> Result<Admission> {
 }
 
 fn admit_at(path: &Path) -> Result<Admission> {
-    let file = guard_file(path, false).context("activity lock")?;
+    // The daemon logs only the outer message of an error, so the cause goes into it.
+    let fault = |error: anyhow::Error| anyhow::anyhow!("activity lock: {error:#}");
+    let file = guard_file(path, false).map_err(fault)?;
     match file.try_lock_shared() {
         Ok(()) => Ok(Admission::Admitted(Some(file))),
         Err(TryLockError::WouldBlock) => Ok(Admission::Paused),
-        Err(TryLockError::Error(error)) => Err(error).context("activity lock"),
+        Err(TryLockError::Error(error)) => Err(fault(error.into())),
     }
 }
 
@@ -146,7 +148,8 @@ mod tests {
     fn only_a_held_lock_means_paused() {
         let root = PrivateTemp::new("admit");
         let path = root.path().join("activity");
-        assert!(admit_at(&path).is_err(), "a missing lock is a fault");
+        let missing = admit_at(&path).err().expect("a missing lock is a fault");
+        assert!(missing.to_string().contains("No such file"), "{missing}");
         let holder = guard_file(&path, true).unwrap();
         holder.try_lock().unwrap();
         assert!(matches!(admit_at(&path).unwrap(), Admission::Paused));

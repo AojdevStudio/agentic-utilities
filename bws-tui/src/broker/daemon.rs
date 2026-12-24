@@ -110,14 +110,15 @@ pub(crate) fn serve_connection_with(
             match super::lifecycle::admit() {
                 Ok(Admission::Admitted(guard)) => guard,
                 Err(error) => {
-                    write_frame(
+                    // A client that is gone must not hide the fault from the log.
+                    let _ = write_frame(
                         &mut stream,
                         &Frame::Response(ResponseFrame::Error {
                             code: "internal".into(),
                             message: "the hush daemon cannot check its activity lock. See its log"
                                 .into(),
                         }),
-                    )?;
+                    );
                     return Err(error);
                 }
                 Ok(Admission::Paused) => {

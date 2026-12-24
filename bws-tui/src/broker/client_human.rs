@@ -1,10 +1,10 @@
 //! Human operations from the client. The client sends metadata and passes
-//! descriptors. It never sees a value or a password: the daemon reads input
+//! descriptors. It never sees a value: the daemon reads input
 //! from the passed descriptors and writes disclosures to the passed terminal.
 
-use super::approve::APPROVAL_TIMEOUT;
 use super::backend::BWS_TIMEOUT;
 use super::client::Client;
+use super::human::REQUEST_TIMEOUT;
 use super::meta::ProjectMeta;
 use super::operation::{Operation, Outcome, Refusal};
 use super::paths::Build;
@@ -20,10 +20,10 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::time::Duration;
 
 /// A backstop far past the daemon's own bound. The daemon ends each human
-/// request at its single 120 second deadline, except while a native password
-/// check runs, so its reply normally arrives long before this.
+/// request at its single 120 second deadline, so its reply normally arrives
+/// long before this.
 pub(crate) const HUMAN_TIMEOUT: Duration =
-    Duration::from_secs(3 * APPROVAL_TIMEOUT.as_secs() + 4 * BWS_TIMEOUT.as_secs());
+    Duration::from_secs(3 * REQUEST_TIMEOUT.as_secs() + 4 * BWS_TIMEOUT.as_secs());
 
 impl Client {
     pub(crate) fn projects(&mut self) -> Result<Vec<ProjectMeta>> {

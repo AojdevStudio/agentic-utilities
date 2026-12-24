@@ -1,7 +1,7 @@
-//! Add needs no approval and never overwrites. Renames share the duplicate rule.
+//! Add never overwrites. Renames share the duplicate rule.
 
 use super::client::Client;
-use super::daemon_harness::{human_daemon, FakeAuth, PASSWORD};
+use super::daemon_harness::human_daemon;
 use super::fdpass_tests::pipe;
 use super::human_tests::{key, vault, VALUE};
 use super::operation::{Operation, Outcome, Refusal, ValueChange, ValueSource};
@@ -33,10 +33,10 @@ fn add_piped(socket: &Path, op: Operation, value: &str) -> Result<Outcome, Refus
 }
 
 #[test]
-fn add_needs_no_approval_and_refuses_an_existing_key() {
+fn add_stores_a_value_and_refuses_an_existing_key() {
     let dir = tempdir("add-basic");
-    let (vault, auth) = (vault(), FakeAuth::panicking());
-    let (socket, daemon) = human_daemon(&dir, vault.clone(), auth, 3);
+    let vault = vault();
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), 3);
     let added = add_piped(&socket, add("NEW_KEY"), "FAKE-added-value-0006\n");
     let Ok(Outcome::Added { meta }) = added else {
         panic!("add failed: {added:?}");
@@ -77,7 +77,7 @@ fn concurrent_adds_of_one_key_create_one_secret() {
             .unwrap_or_else(|_| unreachable!())
             .with_write_delay(Duration::from_millis(200)),
     );
-    let (socket, daemon) = human_daemon(&dir, vault.clone(), FakeAuth::panicking(), 2);
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), 2);
     let racers: Vec<_> = (0..2)
         .map(|index| {
             let socket = socket.clone();
@@ -112,8 +112,8 @@ fn concurrent_adds_of_one_key_create_one_secret() {
 #[test]
 fn add_prompts_on_the_terminal_when_no_value_is_piped() {
     let dir = tempdir("add-prompt");
-    let (vault, auth) = (vault(), FakeAuth::panicking());
-    let (socket, daemon) = human_daemon(&dir, vault.clone(), auth, 1);
+    let vault = vault();
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), 1);
     let op = Operation::Add {
         project: "p1".into(),
         key: "TYPED_KEY".into(),
@@ -139,29 +139,26 @@ fn add_prompts_on_the_terminal_when_no_value_is_piped() {
         !done.screen.contains("FAKE-typed-value-0008"),
         "value was echoed"
     );
-    assert!(!done.screen.contains("Password for"));
 }
 
 #[test]
-fn renaming_onto_an_existing_key_is_refused_after_approval() {
+fn renaming_onto_an_existing_key_is_refused() {
     let dir = tempdir("add-rename");
-    let (vault, auth) = (vault(), FakeAuth::new());
-    let (socket, daemon) = human_daemon(&dir, vault.clone(), auth, 1);
+    let vault = vault();
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), 1);
     let rename = Operation::Edit {
         secret: key("TOKEN"),
         new_key: Some("OTHER".into()),
         note: None,
         value: ValueChange::Keep,
     };
-    let mut session = Session::start(
+    let session = Session::start(
         &socket,
         vec![Step {
             op: rename,
             fds: vec![Fd::Tty],
         }],
     );
-    session.expect("Password for", 1);
-    session.type_keys(&format!("{PASSWORD}\r"));
     let done = session.finish();
     daemon.join().unwrap();
     assert_eq!(

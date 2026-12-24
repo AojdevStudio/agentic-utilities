@@ -4,7 +4,6 @@
 
 use super::backend::BwsBackend;
 use super::cancel_harness::Pending;
-use super::daemon_harness::FakeAuth;
 use super::fdpass_tests::pipe;
 use super::human::HumanConfig;
 use super::human_tests::{key, vault};
@@ -31,12 +30,12 @@ fn add(key: &str) -> Operation {
 }
 
 fn config() -> Arc<HumanConfig> {
-    Arc::new(HumanConfig::new(FakeAuth::panicking()))
+    Arc::new(HumanConfig::default())
 }
 
 fn assert_cancelled(reply: Option<ResponseFrame>) {
     let cancelled = ResponseFrame::Refused {
-        refusal: Refusal::ApprovalCancelled,
+        refusal: Refusal::Cancelled,
     };
     assert_eq!(reply, Some(cancelled));
 }
@@ -173,7 +172,7 @@ fn a_request_deadline_bounds_a_provider_read() {
     std::fs::write(&script, "#!/bin/sh\nsleep 5\nprintf '[]'\n").unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let backend = Arc::new(BwsBackend::new(script, secrecy::SecretString::from("t")));
-    let mut config = HumanConfig::new(FakeAuth::panicking());
+    let mut config = HumanConfig::default();
     config.timeout = Duration::from_millis(400);
     let input = ready(b"FAKE-deadline-0017");
     let started = Instant::now();

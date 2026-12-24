@@ -88,7 +88,7 @@ pub(crate) fn add(key: String, project: Option<String>, note: Option<String>) ->
 }
 
 /// The value goes only to the terminal. Redirected stdout is refused first,
-/// so `hush reveal ... | cat` never starts an approval.
+/// so `hush reveal ... | cat` never shows a value.
 pub(crate) fn reveal(key: String, project: Option<String>) -> Result<()> {
     if !std::io::stdout().is_terminal() {
         bail!("hush reveal shows values only on a terminal, and stdout is redirected");
@@ -110,7 +110,7 @@ pub(crate) struct EditOptions {
 }
 
 /// Without `--stdin` the stored value is kept. With it, piped stdin is the
-/// new value, or the daemon prompts on the terminal after approval.
+/// new value, or the daemon prompts on the terminal.
 pub(crate) fn edit(options: EditOptions) -> Result<()> {
     if options.new_key.is_none() && options.note.is_none() && !options.stdin {
         bail!("nothing to change. Pass --new-key, --note, or --stdin");

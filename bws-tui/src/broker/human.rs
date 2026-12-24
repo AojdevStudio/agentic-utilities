@@ -1,19 +1,14 @@
 //! Daemon handling of human operations. Proposed keys and notes are checked
-//! first, then descriptors against the operation's roles. Reveal, copy, edit,
-//! and delete then need a fresh password approval on the checked terminal.
-//! Add needs none and never overwrites. Values reach only the terminal or the
-//! vault. One request control, made at entry, bounds the whole request and
-//! is checked between every stage, so a client that leaves gets no
-//! disclosure and no write. The native password check itself cannot be
-//! interrupted, so it is checked before and after, not bounded.
+//! first, then descriptors against the operation's roles. No operation asks
+//! for a password. The Bitwarden token is the only credential, so any local
+//! account can ask. Values reach only the terminal or the vault.
+//! One request control, made at entry, bounds the whole request and is checked
+//! between every stage, so a client that leaves gets no disclosure and no write.
 
-use super::approve::Authenticator;
-use super::approve::APPROVAL_TIMEOUT;
-use super::approve::{approve, terminal_refusal, ApprovalRequest};
 use super::audit::{AuditLog, HumanAudit};
 use super::backend::VaultBackend;
 use super::children::Children;
-use super::console::{escape, MAX_OSC52_VALUE};
+use super::console::{escape, Interrupt, MAX_OSC52_VALUE};
 use super::fdpass::RightsViolation;
 use super::fields::{check_proposed, invalid};
 use super::meta::SecretRef;
@@ -27,13 +22,15 @@ use super::slots::{descriptors, Readers, Slots};
 use super::spawn_fd::FdCeiling;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
+
+/// How long one human request may take, prompts included.
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Shared by every connection. The mutation lock serializes daemon writes.
 /// The reader table bounds value-input children across all connections.
 pub(crate) struct HumanConfig {
-    pub(crate) auth: Arc<dyn Authenticator>,
     pub(crate) mutation: Mutex<()>,
     /// The whole request's one deadline, from handler entry.
     pub(crate) timeout: Duration,
@@ -43,31 +40,21 @@ pub(crate) struct HumanConfig {
 
 impl HumanConfig {
     /// `ceiling` must be fixed at daemon startup, before any thread exists.
-    pub(crate) fn serving(
-        auth: Arc<dyn Authenticator>,
-        ceiling: FdCeiling,
-        readers: usize,
-    ) -> Self {
+    pub(crate) fn serving(ceiling: FdCeiling, readers: usize) -> Self {
         Self {
-            auth,
             mutation: Mutex::new(()),
-            timeout: APPROVAL_TIMEOUT,
+            timeout: REQUEST_TIMEOUT,
             readers: Children::new(readers),
             ceiling,
         }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn new(auth: Arc<dyn Authenticator>) -> Self {
-        let ceiling = FdCeiling::establish().expect("test descriptor ceiling");
-        Self::serving(auth, ceiling, super::daemon::MAX_CONNECTIONS)
     }
 }
 
 #[cfg(test)]
 impl Default for HumanConfig {
     fn default() -> Self {
-        Self::new(super::approve::platform_authenticator())
+        let ceiling = FdCeiling::establish().expect("test descriptor ceiling");
+        Self::serving(ceiling, super::daemon::MAX_CONNECTIONS)
     }
 }
 
@@ -92,7 +79,7 @@ pub(crate) fn serve_human(
     }
 }
 
-/// What a reveal, copy, delete, or edit does once the human has approved it.
+/// What a request does with an existing secret.
 enum Action {
     Reveal,
     Copy,
@@ -168,9 +155,9 @@ fn handle(
             note,
             value,
         } => add_secret(&mut context, &project, key, note, value),
-        Operation::Reveal { secret } => approved(&mut context, &secret, Action::Reveal),
-        Operation::Copy { secret } => approved(&mut context, &secret, Action::Copy),
-        Operation::Delete { secret } => approved(&mut context, &secret, Action::Delete),
+        Operation::Reveal { secret } => on_secret(&mut context, &secret, Action::Reveal),
+        Operation::Copy { secret } => on_secret(&mut context, &secret, Action::Copy),
+        Operation::Delete { secret } => on_secret(&mut context, &secret, Action::Delete),
         Operation::Edit {
             new_key: None,
             note: None,
@@ -188,12 +175,12 @@ fn handle(
                 note,
                 value,
             };
-            approved(&mut context, &secret, edit)
+            on_secret(&mut context, &secret, edit)
         }
     }
 }
 
-/// No approval. The value comes from the passed input or a hidden prompt.
+/// The value comes from the passed input or a hidden prompt.
 fn add_secret(
     context: &mut Context<'_>,
     project: &str,
@@ -212,26 +199,16 @@ fn add_secret(
     add(context.backend, lock, control, &project, key, note, &value)
 }
 
-/// Resolve, audit, approve on the terminal, then act.
-fn approved(
+/// Resolve, audit, then act.
+fn on_secret(
     context: &mut Context<'_>,
     secret: &SecretSelector,
     action: Action,
 ) -> Result<Outcome, Refusal> {
-    let (backend, verb, peer) = (context.backend, context.verb, context.peer);
+    let (backend, verb) = (context.backend, context.verb);
     let control = context.control;
     let meta = resolve(backend, secret, verb, control)?;
     context.record(&meta.key, meta.project.as_deref(), Some(&meta.id))?;
-    live(control)?;
-    let request = ApprovalRequest {
-        verb,
-        key: &meta.key,
-        project: meta.project.as_deref(),
-        id: &meta.id,
-        uid: peer.uid,
-        pid: peer.pid,
-    };
-    approve(context.slots.console()?, &request, &*context.config.auth)?;
     live(control)?;
     match action {
         Action::Reveal | Action::Copy => {
@@ -276,5 +253,14 @@ fn approved(
             let lock = &context.config.mutation;
             edit(backend, lock, control, &meta, new_key, note, value)
         }
+    }
+}
+
+/// A client that left or a human who never answered cancels the request.
+/// Any other terminal failure is reported as a broken terminal.
+fn terminal_refusal(interrupt: Interrupt) -> Refusal {
+    match interrupt {
+        Interrupt::Disconnected | Interrupt::TimedOut => Refusal::Cancelled,
+        _ => Refusal::TerminalFailed,
     }
 }

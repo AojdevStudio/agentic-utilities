@@ -105,7 +105,7 @@ impl<'a> Slots<'a> {
                 let line = self.console()?.read_hidden(prompt, MAX_VALUE);
                 checked_value(line.map_err(|interrupt| match interrupt {
                     Interrupt::TooLong => invalid("the value is larger than 64 KiB"),
-                    _ => Refusal::ApprovalCancelled,
+                    _ => Refusal::Cancelled,
                 })?)
             }
         }
@@ -117,7 +117,7 @@ fn input_refusal(stop: InputStop) -> Refusal {
         InputStop::Stopped(Interrupt::TimedOut) => {
             invalid("the value input did not finish in time")
         }
-        InputStop::Stopped(_) => Refusal::ApprovalCancelled,
+        InputStop::Stopped(_) => Refusal::Cancelled,
         InputStop::TooLong => invalid("the value is larger than 64 KiB"),
         InputStop::Busy => invalid("too many value inputs are still being read. Try again"),
         InputStop::Unreadable => invalid("the value input could not be read"),

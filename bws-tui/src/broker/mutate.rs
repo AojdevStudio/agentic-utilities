@@ -1,6 +1,6 @@
 //! Resolution and daemon writes. One mutation lock covers the fresh lookup and
 //! the single write, so two daemon writers never both create one key and a
-//! delete never removes a secret renamed or moved after approval. The lock is
+//! delete never removes a secret renamed or moved after it was chosen. The lock is
 //! never held while a human types, and a client that leaves while waiting for
 //! it stops waiting. Writers outside this daemon (the web vault, another
 //! machine) can still change a secret between that lookup and the write,
@@ -29,7 +29,7 @@ pub(crate) fn vault_failed(operation: &str) -> Refusal {
 pub(crate) fn write_refusal(failure: WriteFailure, operation: &str) -> Refusal {
     match failure {
         WriteFailure::Rejected => vault_failed(operation),
-        WriteFailure::Stopped => Refusal::ApprovalCancelled,
+        WriteFailure::Stopped => Refusal::Cancelled,
         WriteFailure::Uncertain => Refusal::WriteUncertain {
             operation: operation.into(),
         },
@@ -39,14 +39,14 @@ pub(crate) fn write_refusal(failure: WriteFailure, operation: &str) -> Refusal {
 /// A stopped request reports the stop. Anything else is a vault failure.
 pub(crate) fn read_failed(control: &RequestControl<'_>, operation: &str) -> Refusal {
     match control.check() {
-        Err(_) => Refusal::ApprovalCancelled,
+        Err(_) => Refusal::Cancelled,
         Ok(()) => vault_failed(operation),
     }
 }
 
 /// The request is still wanted.
 pub(crate) fn live(control: &RequestControl<'_>) -> Result<(), Refusal> {
-    control.check().map_err(|_| Refusal::ApprovalCancelled)
+    control.check().map_err(|_| Refusal::Cancelled)
 }
 
 /// Exactly one secret, read fresh from the vault.
@@ -119,9 +119,9 @@ fn admit<'m>(
         live(control)?;
         match lock.try_lock() {
             Ok(guard) => return live(control).map(|()| guard),
-            Err(TryLockError::WouldBlock) => control
-                .nap(LOCK_RETRY)
-                .map_err(|_| Refusal::ApprovalCancelled)?,
+            Err(TryLockError::WouldBlock) => {
+                control.nap(LOCK_RETRY).map_err(|_| Refusal::Cancelled)?
+            }
             Err(TryLockError::Poisoned(_)) => return Err(vault_failed(operation)),
         }
     }
@@ -220,13 +220,13 @@ pub(crate) fn edit(
     Ok(Outcome::Edited { meta })
 }
 
-/// Delete the approved secret once, only while the vault still shows the id,
-/// key, and project the human approved. Anything else is refused as missing.
+/// Delete the chosen secret once, only while the vault still shows the id,
+/// key, and project the request resolved. Anything else is refused as missing.
 pub(crate) fn delete(
     backend: &dyn VaultBackend,
     lock: &Mutex<()>,
     control: &RequestControl<'_>,
-    approved: &SecretMeta,
+    chosen: &SecretMeta,
 ) -> Result<Outcome, Refusal> {
     let _guard = admit(lock, control, "delete")?;
     let catalog = backend
@@ -234,22 +234,22 @@ pub(crate) fn delete(
         .map_err(|_| read_failed(control, "delete"))?;
     live(control)?;
     let same = |m: &SecretMeta| {
-        m.id == approved.id
-            && m.key == approved.key
-            && m.project_id == approved.project_id
-            && m.project == approved.project
+        m.id == chosen.id
+            && m.key == chosen.key
+            && m.project_id == chosen.project_id
+            && m.project == chosen.project
     };
     if !catalog.iter().any(same) {
         return Err(Refusal::NotFound {
-            key: approved.key.clone(),
+            key: chosen.key.clone(),
         });
     }
     let mut attempt = WriteAttempt::new(control);
     backend
-        .delete(&approved.id, &mut attempt)
+        .delete(&chosen.id, &mut attempt)
         .map_err(|failure| write_refusal(failure, "delete"))?;
     Ok(Outcome::Deleted {
-        id: approved.id.clone(),
-        key: approved.key.clone(),
+        id: chosen.id.clone(),
+        key: chosen.key.clone(),
     })
 }

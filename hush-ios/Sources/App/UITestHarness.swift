@@ -17,20 +17,26 @@ enum UITestHarness {
         case cancelledReturn
         /// Like `saved`, but every create is stored and its reply is lost.
         case lostCreateReply
+        /// Like `saved`, but every edit and delete is stored and its reply is lost.
+        case lostWriteReply
+        /// Like `saved`, but the token may not change anything.
+        case readOnly
+        /// Like `saved`, but someone else changes the note just before the first save of an edit.
+        case changedElsewhere
 
         /// Which device prompt the user cancels, counted from 1.
         var cancelledLoad: Int? {
             switch self {
             case .cancelledUnlock: 1
             case .cancelledReturn: 2
-            case .fresh, .saved, .lostCreateReply: nil
+            case .fresh, .saved, .lostCreateReply, .lostWriteReply, .readOnly, .changedElsewhere: nil
             }
         }
     }
 
     @MainActor static func store(environment: [String: String] = ProcessInfo.processInfo.environment) -> VaultStore? {
         guard let raw = environment["HUSH_UI_TEST_SCENARIO"], let scenario = Scenario(rawValue: raw) else { return nil }
-        let server = FakeServer(losesCreateReply: scenario == .lostCreateReply)
+        let server = FakeServer(scenario: scenario)
         return VaultStore(
             credentials: FakeCredentials(saved: scenario != .fresh, cancelledLoad: scenario.cancelledLoad),
             deviceAuthenticator: FakeAuthenticator(),
@@ -50,10 +56,11 @@ private final class FakeServer: Sendable {
     let organizationID = UUID()
     private struct Row: Sendable {
         let id = UUID()
-        let key: String
-        let value: String
-        let note: String
-        let projectID: UUID
+        var key: String
+        var value: String
+        var note: String
+        var projectID: UUID
+        var revision = UUID().uuidString
     }
 
     private struct State: Sendable {
@@ -62,10 +69,16 @@ private final class FakeServer: Sendable {
     }
 
     private let losesCreateReply: Bool
+    private let losesWriteReply: Bool
+    private let isReadOnly: Bool
+    private let changesOnce: OSAllocatedUnfairLock<String?>
     private let state: OSAllocatedUnfairLock<State>
 
-    init(losesCreateReply: Bool) {
-        self.losesCreateReply = losesCreateReply
+    init(scenario: UITestHarness.Scenario) {
+        losesCreateReply = scenario == .lostCreateReply
+        losesWriteReply = scenario == .lostWriteReply
+        isReadOnly = scenario == .readOnly
+        changesOnce = OSAllocatedUnfairLock(initialState: scenario == .changedElsewhere ? "note from someone else" : nil)
         let alpha = UUID()
         let beta = UUID()
         state = OSAllocatedUnfairLock(initialState: State(
@@ -101,8 +114,36 @@ private final class FakeServer: Sendable {
         return losesCreateReply ? reply(error: "unknown_create") : detail(row)
     }
 
+    func update(_ edit: SecretEdit) -> Data {
+        state.withLock { state in
+            guard let index = state.rows.firstIndex(where: { $0.id == edit.id.rawValue }) else { return reply(error: "missing") }
+            guard !isReadOnly else { return reply(error: "read_only") }
+            guard state.rows[index].revision == edit.revision else { return reply(error: "conflict") }
+            if let someone = changesOnce.withLock({ change in defer { change = nil }; return change }) {
+                state.rows[index].note = someone
+                state.rows[index].revision = UUID().uuidString
+                return reply(error: "conflict")
+            }
+            state.rows[index].key = edit.key
+            state.rows[index].note = edit.note
+            if let value = edit.value { state.rows[index].value = value }
+            if let project = edit.projectID { state.rows[index].projectID = project.rawValue }
+            state.rows[index].revision = UUID().uuidString
+            return losesWriteReply ? reply(error: "unknown_write") : detail(state.rows[index])
+        }
+    }
+
+    func delete(_ secret: SecretSummary) -> Data {
+        state.withLock { state in
+            guard let index = state.rows.firstIndex(where: { $0.id == secret.id.rawValue }) else { return reply(error: "missing") }
+            guard !isReadOnly else { return reply(error: "read_only") }
+            state.rows.remove(at: index)
+            return losesWriteReply ? reply(error: "unknown_write") : reply(ok: ["id": secret.id.rawValue.uuidString])
+        }
+    }
+
     private func detail(_ row: Row) -> Data {
-        reply(ok: ["id": row.id.uuidString, "key": row.key, "value": row.value, "note": row.note, "projectID": row.projectID.uuidString])
+        reply(ok: ["id": row.id.uuidString, "key": row.key, "value": row.value, "note": row.note, "projectID": row.projectID.uuidString, "revision": row.revision])
     }
 }
 
@@ -127,6 +168,8 @@ private final class FakeConnection: SecretConnection {
         case .catalog: server.catalog()
         case .read(let id): server.read(id)
         case .create(let draft): server.create(draft)
+        case .update(let edit): server.update(edit)
+        case .delete(let secret): server.delete(secret)
         }
     }
 

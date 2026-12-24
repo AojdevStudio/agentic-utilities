@@ -15,6 +15,10 @@ pub enum ErrorCode {
     Network,
     Locked,
     UnknownCreate,
+    Missing,
+    Conflict,
+    ReadOnly,
+    UnknownWrite,
     Internal,
 }
 
@@ -25,6 +29,12 @@ pub enum Data {
     Login(LoginData),
     Catalog(Catalog),
     Secret(SecretDetail),
+    Deleted(DeletedSecret),
+}
+
+#[derive(Debug, Serialize)]
+pub struct DeletedSecret {
+    pub id: Uuid,
 }
 
 #[derive(Debug, Serialize)]
@@ -63,6 +73,8 @@ pub struct SecretDetail {
     pub note: Zeroizing<String>,
     #[serde(rename = "projectID")]
     pub project_id: Option<Uuid>,
+    /// Opaque. Changes with every write to the secret.
+    pub revision: String,
 }
 
 #[derive(Serialize)]

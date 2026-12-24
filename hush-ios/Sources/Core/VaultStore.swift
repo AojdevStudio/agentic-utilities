@@ -92,8 +92,18 @@ import Observation
 
     func read(_ id: SecretID) async throws(VaultFailure) -> SecretDetail {
         let (connection, started) = try activeSession()
-        let data: BridgeWire.DetailData = try await call(.read(id), on: connection, started: started)
+        let data: BridgeWire.DetailData
+        do {
+            data = try await call(.read(id), on: connection, started: started)
+        } catch {
+            // The catalog listed this secret, so a refusal means that it is gone or out of reach now.
+            throw error == .permission ? .missing : error
+        }
         guard data.id == id else { throw failure(for: BridgeError.malformed) }
+        // A read is newer than the list. Without this, the list keeps an old name or project.
+        if case .unlocked(let current) = phase, let row = current.secret(id), row != data.detail.summary {
+            phase = .unlocked(current.adding(data.detail.summary))
+        }
         return data.detail
     }
 
@@ -129,6 +139,40 @@ import Observation
                 return .rejected(failure)
             }
             return .unconfirmed(attempt)
+        }
+    }
+
+    /// Sends one edit. The bridge checks the revision first, so a newer version is never overwritten.
+    func update(_ edit: SecretEdit) async -> EditOutcome {
+        guard let (connection, started) = try? activeSession() else { return .rejected(.locked) }
+        do {
+            let reply = try await connection.send(.update(edit))
+            guard started == generation else { return .unconfirmed }
+            let detail = try BridgeWire.decode(BridgeWire.DetailData.self, from: reply).detail
+            guard detail.id == edit.id else { throw BridgeError.malformed }
+            if case .unlocked(let current) = phase { phase = .unlocked(current.adding(detail.summary)) }
+            return .saved(detail)
+        } catch {
+            guard started == generation else { return .unconfirmed }
+            let failure = failure(for: error)
+            return Self.provesNothingWritten(error) ? .rejected(failure) : .unconfirmed
+        }
+    }
+
+    /// Sends one delete. It goes ahead only while the secret still has the key and project of `secret`.
+    func delete(_ secret: SecretSummary) async -> DeleteOutcome {
+        guard let (connection, started) = try? activeSession() else { return .rejected(.locked) }
+        do {
+            let reply = try await connection.send(.delete(secret))
+            guard started == generation else { return .unconfirmed }
+            let deleted = try BridgeWire.decode(BridgeWire.DeletedData.self, from: reply)
+            guard deleted.id == secret.id else { throw BridgeError.malformed }
+            if case .unlocked(let current) = phase { phase = .unlocked(current.removing(secret.id)) }
+            return .deleted
+        } catch {
+            guard started == generation else { return .unconfirmed }
+            let failure = failure(for: error)
+            return Self.provesNothingWritten(error) ? .rejected(failure) : .unconfirmed
         }
     }
 

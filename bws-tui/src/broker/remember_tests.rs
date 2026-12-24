@@ -1,13 +1,14 @@
-//! The remembered password on real terminals: same window yes, other window no.
+//! The remembered password on real terminals: the same running program is not
+//! asked again, another program is.
 
 use super::daemon_harness::{human_daemon, FakeAuth, PASSWORD};
 use super::human_tests::{key, tty, vault};
-use super::operation::{Operation, Refusal};
+use super::operation::{Operation, Refusal, ValueChange};
 use super::pty_harness::Session;
 use super::run_harness::tempdir;
 
 #[test]
-fn one_password_covers_the_next_copies_and_reveals_on_that_terminal() {
+fn one_password_covers_the_next_copies_and_reveals_of_that_program() {
     let dir = tempdir("human-remember");
     let (vault, auth) = (vault(), FakeAuth::new());
     let (socket, daemon) = human_daemon(&dir, vault.clone(), auth.clone(), 1);
@@ -35,8 +36,8 @@ fn one_password_covers_the_next_copies_and_reveals_on_that_terminal() {
 }
 
 #[test]
-fn another_terminal_window_must_ask_for_itself() {
-    let dir = tempdir("human-other-window");
+fn another_program_must_ask_for_itself() {
+    let dir = tempdir("human-other-program");
     let (vault, auth) = (vault(), FakeAuth::new());
     let (socket, daemon) = human_daemon(&dir, vault.clone(), auth.clone(), 2);
     let copy = || {
@@ -55,4 +56,29 @@ fn another_terminal_window_must_ask_for_itself() {
     daemon.join().unwrap();
     assert_eq!(done.results[0].reply, Err(Refusal::ApprovalCancelled));
     assert_eq!((auth.calls(), vault.fetch_count()), (1, 1));
+}
+
+#[test]
+fn a_password_typed_for_an_edit_covers_the_copy_after_it() {
+    let dir = tempdir("human-edit-copy");
+    let (vault, auth) = (vault(), FakeAuth::new());
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), auth.clone(), 1);
+    let steps = vec![
+        tty(Operation::Edit {
+            secret: key("TOKEN"),
+            new_key: None,
+            note: Some("rotated".into()),
+            value: ValueChange::Keep,
+        }),
+        tty(Operation::Copy {
+            secret: key("TOKEN"),
+        }),
+    ];
+    let mut session = Session::start(&socket, steps);
+    session.expect("Password for", 1);
+    session.type_keys(&format!("{PASSWORD}\r"));
+    let done = session.finish();
+    daemon.join().unwrap();
+    assert!(done.results.iter().all(|result| result.reply.is_ok()));
+    assert_eq!(auth.calls(), 1);
 }

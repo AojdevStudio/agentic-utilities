@@ -72,6 +72,7 @@ impl Pending {
                 fds: received.fds,
                 violation: received.violation,
                 peer,
+                caller: None,
                 socket: &daemon,
             };
             let _ = sender.send(serve_human(request, &*backend, &NoAudit, &config));

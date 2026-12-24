@@ -7,6 +7,7 @@ pub(crate) mod audit;
 pub(crate) mod backend;
 mod bws_child;
 mod bws_spawn;
+mod caller;
 mod children;
 pub(crate) mod client;
 pub(crate) mod client_human;
@@ -51,7 +52,6 @@ mod spawn_exec;
 mod spawn_fd;
 pub(crate) mod token;
 mod tty;
-mod tty_session;
 
 #[cfg(test)]
 pub(crate) use backend::VaultBackend;

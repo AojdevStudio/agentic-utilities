@@ -125,7 +125,7 @@ pub(crate) fn check_value_input(fd: BorrowedFd<'_>) -> Result<(), DescriptorProb
     }
 }
 
-pub(super) fn fstat(fd: BorrowedFd<'_>) -> Option<libc::stat> {
+fn fstat(fd: BorrowedFd<'_>) -> Option<libc::stat> {
     // SAFETY: zeroed stat is a valid out buffer for fstat.
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
     // SAFETY: fstat writes into a valid buffer.
@@ -134,12 +134,12 @@ pub(super) fn fstat(fd: BorrowedFd<'_>) -> Option<libc::stat> {
 
 /// `st_rdev` is unsigned on Linux and a signed 32-bit `dev_t` on macOS.
 #[cfg(target_os = "macos")]
-pub(super) fn device_number(stat: &libc::stat) -> u64 {
+fn device_number(stat: &libc::stat) -> u64 {
     u64::from(stat.st_rdev as u32)
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(super) fn device_number(stat: &libc::stat) -> u64 {
+fn device_number(stat: &libc::stat) -> u64 {
     stat.st_rdev
 }
 

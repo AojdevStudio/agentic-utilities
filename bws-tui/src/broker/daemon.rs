@@ -2,6 +2,7 @@
 
 use super::audit::{AuditLog, FileAuditLog};
 use super::backend::{BwsBackend, VaultBackend};
+use super::caller::Caller;
 use super::human::{serve_human, HumanConfig, HumanRequest};
 use super::operation::{DescriptorProblem, Refusal};
 use super::paths::{default_token_path, resolve_trusted_bws};
@@ -92,6 +93,7 @@ pub(crate) fn serve_connection_with(
     human: &HumanConfig,
 ) -> Result<()> {
     let peer = read_peer_credentials(&stream)?;
+    let caller = Caller::connected(peer);
     loop {
         let Received {
             frame,
@@ -109,6 +111,7 @@ pub(crate) fn serve_connection_with(
                     fds,
                     violation,
                     peer,
+                    caller,
                     socket: &stream,
                 };
                 serve_human(request, backend, audit, human)

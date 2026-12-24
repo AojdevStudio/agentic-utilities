@@ -1,17 +1,18 @@
 //! Daemon handling of human operations. Proposed keys and notes are checked
 //! first, then descriptors against the operation's roles. Reveal, copy, edit,
-//! and delete then need a fresh password approval on the checked terminal.
+//! and delete then need a password approval on the checked terminal. Reveal and
+//! copy may use one that `remember` still holds for the same running program.
 //! Add needs none and never overwrites. Values reach only the terminal or the
 //! vault. One request control, made at entry, bounds the whole request and
 //! is checked between every stage, so a client that leaves gets no
 //! disclosure and no write. The native password check itself cannot be
 //! interrupted, so it is checked before and after, not bounded.
 
-use super::approve::Authenticator;
-use super::approve::APPROVAL_TIMEOUT;
 use super::approve::{approve, terminal_refusal, ApprovalRequest};
+use super::approve::{Authenticator, APPROVAL_TIMEOUT};
 use super::audit::{AuditLog, HumanAudit};
 use super::backend::VaultBackend;
+use super::caller::Caller;
 use super::children::Children;
 use super::console::{escape, MAX_OSC52_VALUE};
 use super::fdpass::RightsViolation;
@@ -26,7 +27,6 @@ use super::remember::{Remembered, REMEMBER_FOR};
 use super::request::RequestControl;
 use super::slots::{descriptors, Readers, Slots};
 use super::spawn_fd::FdCeiling;
-use super::tty_session::terminal_session;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
@@ -81,6 +81,8 @@ pub(crate) struct HumanRequest<'a> {
     pub fds: Vec<OwnedFd>,
     pub violation: Option<RightsViolation>,
     pub peer: PeerCredentials,
+    /// The program behind the connection. `None` is never remembered.
+    pub caller: Option<Caller>,
     pub socket: &'a UnixStream,
 }
 
@@ -115,6 +117,7 @@ struct Context<'a> {
     config: &'a HumanConfig,
     control: &'a RequestControl<'a>,
     peer: PeerCredentials,
+    caller: Option<Caller>,
     verb: &'static str,
     slots: Slots<'a>,
 }
@@ -144,6 +147,7 @@ fn handle(
         fds,
         violation,
         peer,
+        caller,
         socket,
     } = request;
     if violation.is_some() {
@@ -162,6 +166,7 @@ fn handle(
         config,
         control: &control,
         peer,
+        caller,
         verb: op.verb(),
         slots: Slots::bind(op.roles(), fds, peer, &control, readers)?,
     };
@@ -236,24 +241,24 @@ fn approved(
         uid: peer.uid,
         pid: peer.pid,
     };
-    let console = context.slots.console()?;
-    let session = terminal_session(console.fd(), peer);
-    let remembered = &context.config.remembered;
-    let known = matches!(action, Action::Reveal | Action::Copy)
-        && session.is_some_and(|session| remembered.covers(session));
+    let (caller, remembered) = (context.caller, &context.config.remembered);
+    let known = matches!(action, Action::Reveal | Action::Copy) && remembered.covers(caller);
     if !known {
-        approve(console, &request, &*context.config.auth)?;
-        if let Some(session) = session {
-            remembered.remember(session);
-        }
+        approve(context.slots.console()?, &request, &*context.config.auth)?;
     }
     live(control)?;
+    if !known {
+        remembered.remember(caller);
+    }
     match action {
         Action::Reveal | Action::Copy => {
             let value = backend
                 .fetch(&SecretRef::Id(meta.id.clone()), control)
                 .map_err(|_| read_failed(control, verb))?;
             live(control)?;
+            if known && !caller.is_some_and(Caller::is_running) {
+                return Err(Refusal::ApprovalCancelled);
+            }
             let console = context.slots.console()?;
             if matches!(action, Action::Copy) {
                 if value.expose_bytes().len() > MAX_OSC52_VALUE {

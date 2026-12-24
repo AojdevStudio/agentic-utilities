@@ -62,6 +62,62 @@ import XCTest
         XCTAssertNotEqual(element("detail-value").label, firstValue)
     }
 
+    /// In a regular width window the list and the detail sit side by side, tall or wide. The list is
+    /// never hidden and never covers the detail. Portrait on an open iPhone Duo is the
+    /// narrowest full-screen window with regular width. XCTest cannot rotate an open Duo (iOS 27.2), so
+    /// there this checks only the pose the simulator is in. Run it once per pose.
+    func testListAndDetailShareARegularWidthWindow() throws {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        launch("saved")
+        let unlock = app.buttons["unlock-button"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 5))
+        unlock.tap()
+        // Only the compact layout has this menu. It appears with the list, so check it first.
+        if app.buttons["project-filter"].waitForExistence(timeout: 3) {
+            throw XCTSkip("Compact width shows one column.")
+        }
+        let placeholder = app.staticTexts["No secret selected"]
+        XCTAssertTrue(placeholder.waitForExistence(timeout: 5))
+        let window = app.windows.firstMatch
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            let wasTall = window.frame.height > window.frame.width
+            XCUIDevice.shared.orientation = orientation
+            if wasTall != orientation.isPortrait {
+                let turned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    MainActor.assumeIsolated { (window.frame.height > window.frame.width) != wasTall }
+                }, object: nil)
+                _ = XCTWaiter().wait(for: [turned], timeout: 4)
+            }
+            let shape = window.frame.height > window.frame.width ? "tall" : "wide"
+            let row = rows().element(boundBy: 0)
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "the list is hidden in a \(shape) window")
+            attachScreenshot("columns-\(shape)")
+            XCTAssertTrue(row.isHittable, "the list is off screen in a \(shape) window")
+            // An overlaid list dims the detail, so its content takes no taps.
+            XCTAssertTrue(placeholder.isHittable, "the detail is covered in a \(shape) window")
+            XCTAssertGreaterThanOrEqual(placeholder.frame.minX, row.frame.maxX, "the list covers the detail in a \(shape) window")
+        }
+    }
+
+    /// At a large text size the Value label stays whole. The actions sit beside it in a wide column and
+    /// below it in a narrow one, and never cover it.
+    func testValueLabelStaysWholeAtLargeText() {
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"]
+        launch("saved")
+        unlock()
+        rows().element(boundBy: 0).tap()
+        let reveal = element("reveal-button")
+        XCTAssertTrue(reveal.waitForExistence(timeout: 5))
+        let label = app.staticTexts["Value"].frame
+        attachScreenshot("value-large-text")
+        XCTAssertGreaterThan(label.width, label.height, "the label wraps inside the word")
+        for action in [reveal, element("copy-button")] {
+            XCTAssertTrue(action.isHittable)
+            XCTAssertFalse(action.frame.intersects(label), "an action covers the label")
+        }
+    }
+
     /// Going to the background locks, and the revealed value is gone when the app returns.
     func testBackgroundLocksAndClearsTheOpenSecret() {
         launch("saved")

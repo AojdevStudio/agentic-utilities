@@ -17,7 +17,8 @@ struct LockedView: View {
                         Text("Locked").foregroundStyle(.secondary)
                     }
                     .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
+                    // The section clips its rows to a rounded shape. The side insets keep the text clear of it.
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                 }
 
                 Section {

@@ -1,12 +1,11 @@
 import SwiftUI
 
-/// The unlocked vault. iPhone is a search-first stack. iPad is projects, secrets, and detail.
+/// The unlocked vault. Compact width is a search-first stack. Regular width is projects, secrets, and detail.
 /// Both read the same selection, so a size class change keeps the open secret.
 struct VaultView: View {
     @Bindable var model: AppModel
     let catalog: Catalog
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
         Group {
@@ -18,10 +17,11 @@ struct VaultView: View {
                         }
                 }
             } else {
-                NavigationSplitView(columnVisibility: $columns) {
+                NavigationSplitView {
                     ProjectSidebar(model: model, catalog: catalog)
                 } content: {
                     SecretListView(model: model, catalog: catalog, selectsInPlace: true)
+                        .navigationSplitViewColumnWidth(min: 280, ideal: 340)
                 } detail: {
                     NavigationStack {
                         if let id = model.selection {
@@ -30,6 +30,9 @@ struct VaultView: View {
                             ContentUnavailableView("No secret selected", systemImage: "key")
                         }
                     }
+                    // iOS hides the list when both columns do not fit at their minimum widths. These fit
+                    // the narrowest regular width window, portrait on an open iPhone Duo.
+                    .navigationSplitViewColumnWidth(min: 360, ideal: 480)
                 }
             }
         }
@@ -44,7 +47,7 @@ struct VaultView: View {
         }
     }
 
-    /// The iPhone stack path is the selection: empty, or the one open secret.
+    /// The compact stack path is the selection: empty, or the one open secret.
     private var path: Binding<[SecretID]> {
         Binding(
             get: { model.selection.map { [$0] } ?? [] },
@@ -53,7 +56,7 @@ struct VaultView: View {
     }
 }
 
-/// iPad sidebar. Picks the project filter.
+/// Regular width sidebar. Picks the project filter.
 private struct ProjectSidebar: View {
     @Bindable var model: AppModel
     let catalog: Catalog

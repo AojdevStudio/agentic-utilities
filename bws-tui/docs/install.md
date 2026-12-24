@@ -52,7 +52,13 @@ The daemon creates its socket directory and its audit log. `hush install` create
 
 The macOS broker is a root LaunchDaemon. [ADR 0002](../../docs/adr/0002-hush-broker.md) records why it is an exception to the usual managed path for Mac background jobs.
 
-A `hush run` child on macOS is its own responsible process, so Local Network privacy checks its program, not the daemon. The program needs its own Local Network allow entry. The daemon cannot show the prompt that adds one, so a program without an entry gets `EHOSTUNREACH`. A run from Terminal or ssh does not add an entry either, because macOS charges that run to Terminal or sshd.
+## Mac permissions
+
+By default a `hush run` child on macOS is its own responsible process, so Local Network privacy checks its program, not the daemon. The program needs its own Local Network allow entry. The daemon cannot show the prompt that adds one, so a program without an entry gets `EHOSTUNREACH`. A run from Terminal or ssh does not add an entry either, because macOS charges that run to Terminal or sshd.
+
+Each program may also need Files and Folders access to Documents or Removable Volumes. After an upgrade, an ad hoc signature can lose its previous grant. A child can block in its working directory until someone responds on the Mac. A quiet run prints guidance after eight seconds. This is a hint, since legitimate commands can also be quiet.
+
+On a trusted single-user Mac an administrator can set `macos_share_permissions = true` in the root-owned `/etc/hush/hushd.toml` and restart after draining runs. Then Hush keeps responsibility for children. All local callers can benefit from the same grants, so use this only if that exposure is acceptable. Test both a protected working directory and Local Network. If the daemon lacks LAN access, keep the default and approve each program for both resources. Hush never changes privacy settings.
 
 ## Refusals and resume
 
@@ -64,7 +70,7 @@ A `hush run` child on macOS is its own responsible process, so Local Network pri
 
 ## hush status
 
-`hush status` prints six independent lines. It needs no root and no daemon, and it never reads the token.
+`hush status` prints the client and daemon versions, whether their executable identities match, and six installation facts. It needs no root and no daemon, and it never reads the token.
 
 - **installed.** Every artifact and the account match what install writes. `no` names the first missing or refused item.
 - **enabled.** The service starts at boot.

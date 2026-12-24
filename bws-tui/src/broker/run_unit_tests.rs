@@ -94,6 +94,7 @@ fn only_a_root_daemon_switches_identity() {
 fn policy_forces_hushrun_for_named_keys_and_is_honored_by_the_daemon() {
     let policy = Policy {
         require_hushrun: vec!["TOKEN".into()],
+        ..Policy::default()
     };
     assert_eq!(policy.run_as_for(["OTHER", "TOKEN"]), RunAs::HushRun);
     assert_eq!(policy.run_as_for(["OTHER"]), RunAs::Requester);

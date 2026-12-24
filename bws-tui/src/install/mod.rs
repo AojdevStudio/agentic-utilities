@@ -21,6 +21,7 @@ mod publish;
 mod reach;
 mod status;
 pub(crate) mod sys;
+mod version;
 
 #[cfg(test)]
 mod apply_harness;
@@ -68,6 +69,7 @@ use status::Status;
 pub(crate) fn status() -> Result<()> {
     let observation = observe(Layout::production()?, &mut NativeHost);
     print!("{}", Status(&observation));
+    version::report(&observation);
     Ok(())
 }
 

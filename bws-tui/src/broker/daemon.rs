@@ -102,6 +102,24 @@ pub(crate) fn serve_connection_with(
             Err(error) if is_clean_eof(&error) => return Ok(()),
             Err(error) => return Err(error),
         };
+        // Hold admission until the entire operation, including child reaping, ends.
+        let _active = if matches!(frame, Frame::Request(RequestFrame::Version)) {
+            None
+        } else {
+            match super::lifecycle::admit() {
+                Ok(guard) => guard,
+                Err(_) => {
+                    write_frame(
+                        &mut stream,
+                        &Frame::Response(ResponseFrame::Error {
+                            code: "updating".into(),
+                            message: "hush is updating, retry shortly".into(),
+                        }),
+                    )?;
+                    return Ok(());
+                }
+            }
+        };
         let response = match frame {
             Frame::Request(RequestFrame::Human { op }) => {
                 let request = HumanRequest {
@@ -118,6 +136,7 @@ pub(crate) fn serve_connection_with(
                     problem: DescriptorProblem::Malformed,
                 },
             },
+            Frame::Request(RequestFrame::Version) => super::lifecycle::version()?,
             Frame::Request(RequestFrame::Catalog { project }) => {
                 audit.record_catalog(peer, project.as_deref())?;
                 match backend.catalog(&RequestControl::detached()) {
@@ -219,7 +238,7 @@ pub(crate) fn run_daemon(options: DaemonOptions) -> Result<()> {
         ..RunConfig::default()
     });
     let human = Arc::new(HumanConfig::serving(ceiling, MAX_CONNECTIONS));
-    let listener = super::server::bind_listener(&options.socket)?;
+    let (listener, _lease) = super::lifecycle::start(&options.socket, &audit_path)?;
     eprintln!("hush daemon listening on {}", options.socket.display());
     super::server::run_server(listener, backend, audit, ServeConfig::default(), run, human)
 }

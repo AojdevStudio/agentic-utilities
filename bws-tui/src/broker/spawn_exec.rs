@@ -1,6 +1,6 @@
 //! The exec step of a `hush run` child, chosen per platform.
 //!
-//! On macOS the exec disclaims responsibility. macOS charges privacy checks,
+//! On macOS the exec disclaims responsibility by default. macOS charges privacy checks,
 //! such as Local Network, to a process's responsible process, and a plain
 //! `execve` keeps the root daemon in that role. The daemon has no grants and
 //! cannot prompt, so the child's LAN connections would fail with
@@ -19,7 +19,7 @@ pub(super) struct Exec;
 
 #[cfg(not(target_os = "macos"))]
 impl Exec {
-    pub(super) fn new() -> Result<Self> {
+    pub(super) fn new(_share_permissions: bool) -> Result<Self> {
         Ok(Self)
     }
 
@@ -52,7 +52,7 @@ extern "C" {
 
 #[cfg(target_os = "macos")]
 impl Exec {
-    pub(super) fn new() -> Result<Self> {
+    pub(super) fn new(share_permissions: bool) -> Result<Self> {
         let mut attributes = std::mem::MaybeUninit::uninit();
         // SAFETY: init writes the attributes object, destroyed by Drop.
         spawn_check(unsafe { libc::posix_spawnattr_init(attributes.as_mut_ptr()) })?;
@@ -64,7 +64,9 @@ impl Exec {
                 &mut this.0,
                 libc::POSIX_SPAWN_SETEXEC as libc::c_short,
             ))?;
-            spawn_check(responsibility_spawnattrs_setdisclaim(&mut this.0, 1))?;
+            if !share_permissions {
+                spawn_check(responsibility_spawnattrs_setdisclaim(&mut this.0, 1))?;
+            }
         }
         Ok(this)
     }

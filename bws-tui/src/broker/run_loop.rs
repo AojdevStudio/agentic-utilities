@@ -32,13 +32,14 @@ pub(crate) fn serve_run(mut stream: UnixStream, prepared: PreparedRun) -> Result
     stream.set_read_timeout(None)?;
     stream.set_write_timeout(None)?;
     let PreparedRun {
+        share_permissions,
         plan,
         fd_values,
         mask_values,
         short_keys,
     } = prepared;
     let client_stream = stream.try_clone()?;
-    let child = spawn(&plan);
+    let child = spawn(&plan, share_permissions);
     drop(plan);
     let child = match child {
         Ok(child) => child,

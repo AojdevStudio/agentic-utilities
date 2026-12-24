@@ -17,7 +17,7 @@ That release has no updater or version handshake. Bootstrap once from a trusted 
 
 ## Trust model
 
-The OS, administrator, local service manager and publisher's offline Ed25519 key are trusted. Local users, environment variables, the network, redirects, release storage and downloaded bytes are untrusted. A compromised signer or root account is outside this model. An attacker can block delivery or replay the current release to hide a newer one. The installed stable version is the downgrade floor.
+The OS, administrator, local service manager and publisher's Ed25519 key and its signing environment are trusted. Local users, environment variables, the network, redirects, release storage and downloaded bytes are untrusted. A compromised signer or root account is outside this model. An attacker can block delivery or replay the current release to hide a newer one. The installed stable version is the downgrade floor.
 
 * The client elevates only the fixed system path. Root checks the executable and its ancestry with the installer's descriptor walk, including ownership, permissions, ACLs and hard links. No alternate URL, trust key, path or force flag is accepted.
 * The downloader clears the environment, disables curl configuration, restricts transport and redirects to HTTPS, and bounds time and bytes. It authenticates the exact manifest before parsing. The binary embeds the 32 raw public key bytes from `update.pub`. Only a stable release for this platform with a higher semantic version can be installed. Asset names are fixed. SHA-256 covers the complete executable. No archive extraction or downloaded executable probe occurs.
@@ -28,6 +28,27 @@ The OS, administrator, local service manager and publisher's offline Ed25519 key
 ## Release checklist
 
 1. Increment the package and lockfile version for every release. Never reuse a version. Build with `cargo build --release --locked` on each target. Use the tag format `bws-tui-v<VERSION>`.
-2. On macOS sign the final binary with the same Developer ID Application identity, identifier and hardened runtime options across releases. Check the designated requirement and strict signature. Test two different signed builds on the same protected folder and LAN destination before claiming permission continuity.
-3. For each target, name the image `hush-<target>` using `aarch64-apple-darwin` or `x86_64-unknown-linux-gnu`. Write a UTF-8 JSON object with exactly four strings, `version`, `target`, `sha256` (lowercase hex of the final bytes) and single-line `notes`. Sign the exact file as raw Ed25519 using the offline matching private key. For example, with OpenSSL 3 and shell variables set to the protected key and asset path, run `openssl pkeyutl -sign -rawin -inkey "$key" -in "$asset.json" -out "$asset.json.sig"`.
+2. On macOS use a Developer ID Application certificate for the same team, a fixed identifier and a secure timestamp. Inspect the timestamp, team and designated requirement for every image. Test two different signed builds on the same protected folder and LAN destination before claiming permission continuity.
+
+   ```sh
+   codesign --force --timestamp --options runtime --identifier hush --sign "$identity" "$asset"
+   codesign --verify --strict --verbose=2 "$asset"
+   codesign -dvv -r- "$asset" 2>&1
+   ```
+
+3. Name each image `hush-<target>` using `aarch64-apple-darwin` or `x86_64-unknown-linux-gnu`. After all signing and packaging, write a UTF-8 JSON object with exactly four strings, `version`, `target`, `sha256` (lowercase hex of the final bytes) and single-line `notes`. Sign the exact JSON as raw Ed25519. Use a trusted signing host with an existing broker, a restricted publisher project and OpenSSL 3. Set `project` and `asset` to the project name and image path. The private key reaches OpenSSL on a descriptor. Keep the signing broker and its machine account out of distribution.
+
+   ```sh
+   hush run -n --project "$project" --fd HUSH_RELEASE_SIGNING_KEY -- /bin/sh -c '
+     exec openssl pkeyutl -sign -rawin -inkey "/dev/fd/$HUSH_RELEASE_SIGNING_KEY_FD" \
+       -in "$1.json" -out "$1.json.sig"
+   ' sh "$asset"
+   ```
+
 4. Independently verify both signatures and hashes. Retain the previous release for recovery. After approval, attach each image, its appended `.json` and `.json.sig` files to the repository's latest stable GitHub release. Reserve the repository’s latest stable release for Hush. A release for another component must leave this latest designation unchanged or include the same six authenticated assets. Missing assets fail closed. Rotation requires a trusted transition release or a fresh authenticated bootstrap.
+
+## Renewing Developer ID
+
+Renew the Developer ID Application certificate before it expires. Keep the same team and identifier. Compare the old and new [designated requirements](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements) and repeat the permission tests. Check for the Apple anchor, Developer ID certificate type and team, with no leaf fingerprint pin. Increment the release version, hash the newly signed executable and sign a fresh manifest. Hush verifies Ed25519 and the file digest independently of the Apple certificate. Renewing Developer ID does not rotate the update key.
+
+[Apple's Developer ID guidance](https://developer.apple.com/support/developer-id/) and [TN2206](https://developer.apple.com/library/archive/technotes/tn2206/_index.html) explain why expiry alone does not prevent downloading and running an existing CLI signed and securely timestamped while the certificate was valid. Revocation, Gatekeeper and notarization policy still apply. Verify distribution policy separately before publishing.

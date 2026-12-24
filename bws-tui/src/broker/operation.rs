@@ -237,3 +237,18 @@ Check `hush list` before trying again"
         }
     }
 }
+
+#[test]
+fn cancellation_writes_the_published_wire_name_and_reads_both_spellings() {
+    let published = r#"{"refusal":"approval_cancelled"}"#;
+    assert_eq!(
+        serde_json::to_string(&Refusal::Cancelled).unwrap(),
+        published
+    );
+    for message in [published, r#"{"refusal":"cancelled"}"#] {
+        assert_eq!(
+            serde_json::from_str::<Refusal>(message).unwrap(),
+            Refusal::Cancelled
+        );
+    }
+}

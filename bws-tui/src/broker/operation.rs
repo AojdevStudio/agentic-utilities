@@ -97,7 +97,7 @@ impl Operation {
         }
     }
 
-    /// The audit and banner verb.
+    /// The audit verb.
     pub(crate) fn verb(&self) -> &'static str {
         match self {
             Self::Add { .. } => "add",

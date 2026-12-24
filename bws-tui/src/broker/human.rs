@@ -1,7 +1,7 @@
 //! Daemon handling of human operations. Proposed keys and notes are checked
 //! first, then descriptors against the operation's roles. No operation asks
-//! for a password. The Bitwarden token is the only credential, so any program
-//! that runs as the user can ask. Values reach only the terminal or the vault.
+//! for a password. The Bitwarden token is the only credential, so any local
+//! account can ask. Values reach only the terminal or the vault.
 //! One request control, made at entry, bounds the whole request and is checked
 //! between every stage, so a client that leaves gets no disclosure and no write.
 

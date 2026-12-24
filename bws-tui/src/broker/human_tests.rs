@@ -1,4 +1,4 @@
-//! Approved human operations on a real terminal. Values must appear only on
+//! Human operations on a real terminal. Values must appear only on
 //! the terminal, never in a reply frame, client output, or the audit log.
 
 use super::daemon_harness::human_daemon;
@@ -11,6 +11,7 @@ use super::FakeBackend;
 use base64::Engine;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub(super) const VALUE: &str = "FAKE-human-value-0003";
 
@@ -101,11 +102,7 @@ fn cancelling_the_value_prompt_writes_nothing() {
     session.type_keys("\x03");
     let done = session.finish();
     daemon.join().unwrap();
-    assert!(
-        done.results[0].reply.is_err(),
-        "{:?}",
-        done.results[0].reply
-    );
+    assert_eq!(done.results[0].reply, Err(Refusal::Cancelled));
     assert_eq!(vault.write_count(), 0);
 }
 
@@ -120,6 +117,28 @@ fn a_disconnect_during_the_value_prompt_writes_nothing() {
     daemon.join().unwrap();
     session.finish();
     assert_eq!(vault.write_count(), 0);
+}
+
+/// The value is never read from the vault, so none can be disclosed.
+#[test]
+fn a_reveal_whose_client_leaves_during_the_lookup_fetches_nothing() {
+    let dir = tempdir("reveal-leave");
+    let slow = Arc::into_inner(vault()).unwrap();
+    let vault = Arc::new(slow.with_catalog_delay(Duration::from_millis(500)));
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), 1);
+    let reveal = tty(Operation::Reveal {
+        secret: key("TOKEN"),
+    });
+    let mut session = Session::start(&socket, vec![reveal]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while vault.catalog_count() == 0 {
+        assert!(Instant::now() < deadline, "the lookup never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    session.kill();
+    daemon.join().unwrap();
+    session.finish();
+    assert_eq!(vault.fetch_count(), 0);
 }
 
 #[test]

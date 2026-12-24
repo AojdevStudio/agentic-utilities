@@ -16,6 +16,7 @@ pub(crate) struct FakeBackend {
     secrets: Mutex<HashMap<String, (SecretMeta, Vec<u8>)>>,
     fetches: AtomicUsize,
     writes: AtomicUsize,
+    catalogs: AtomicUsize,
     write_delay: Duration,
     catalog_delay: Duration,
     lose_delete_reply: bool,
@@ -32,6 +33,7 @@ impl FakeBackend {
             ),
             fetches: AtomicUsize::new(0),
             writes: AtomicUsize::new(0),
+            catalogs: AtomicUsize::new(0),
             write_delay: Duration::ZERO,
             catalog_delay: Duration::ZERO,
             lose_delete_reply: false,
@@ -58,6 +60,10 @@ impl FakeBackend {
 
     pub(crate) fn fetch_count(&self) -> usize {
         self.fetches.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn catalog_count(&self) -> usize {
+        self.catalogs.load(Ordering::SeqCst)
     }
 
     pub(crate) fn write_count(&self) -> usize {
@@ -94,6 +100,7 @@ impl FakeBackend {
 
 impl VaultBackend for FakeBackend {
     fn catalog(&self, _: &RequestControl<'_>) -> Result<Vec<SecretMeta>> {
+        self.catalogs.fetch_add(1, Ordering::SeqCst);
         std::thread::sleep(self.catalog_delay);
         let secrets = self.secrets.lock().unwrap();
         let mut metas: Vec<SecretMeta> = secrets.values().map(|(meta, _)| meta.clone()).collect();

@@ -30,7 +30,7 @@ The official `bws` CLI already has the authentication and API access. What it do
 
 ## The insight
 
-**Do not replace Bitwarden. Make it pleasant, and keep values away from whoever runs the command.**
+**Do not replace Bitwarden. Make it pleasant, and keep values out of pipes, logs, and commands.**
 
 `hush` keeps no private secret format. A root broker daemon holds the Bitwarden token, reads through the official `bws` CLI, and writes through the official Bitwarden SDK. The `hush` you run holds names only, gives you a focused TUI and predictable commands, and hands your terminal to the daemon when a value must be typed or shown. Bitwarden remains the source of truth, and `hush` removes the ceremony.
 
@@ -128,7 +128,7 @@ hush edit --key TLS_PRIVATE_KEY --stdin < replacement-key.pem
 
 ## Agent-native use
 
-Coding agents are `hush`'s second user. They can find secrets and use them, and they never see a value.
+Coding agents are `hush`'s second user. With `hush list` and `hush run` they find secrets and use them without seeing a value. Nothing stops an agent from running `hush reveal` in a terminal of its own, so tell your agents to use `run`.
 
 ```bash
 # Discover what exists: id, key, project, note. Never values

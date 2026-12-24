@@ -326,6 +326,17 @@ private final class Vault: Sendable {
         #expect(vault.stripe?.note == "sent")
     }
 
+    /// `==` calls these two spellings equal. The form must still see the change.
+    @Test func anotherSpellingOfOneLetterIsAChange() throws {
+        let stored = SecretDetail(id: Fixture.stripe.id, key: "caf\u{e9}", value: "v", note: "caf\u{e9}", projectID: Fixture.cafe.id, revision: "1")
+        var draft = EditDraft(stored)
+        #expect(!draft.isChanged)
+        draft.key = "cafe\u{301}"
+        #expect(draft.isChanged)
+        #expect(draft.patch.key != nil)
+        #expect(draft.patch.note == nil)
+    }
+
     // MARK: Leave and return
 
     @Test func leavingWhileEditingKeepsOnlyWhatWasTyped() async {

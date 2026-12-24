@@ -93,7 +93,7 @@ struct EditSecretView: View {
                 ValueEditor(label: "New value", identifier: "edit-value", text: Binding(
                     get: { model.edit?.newValue ?? "" },
                     set: { text in if model.edit?.newValue != nil { model.changeEdit(\.newValue, to: text) } }
-                ))
+                ), onCopy: model.copyTyped)
                 .focused($focus, equals: .value)
                 .privacySensitive()
             }
@@ -220,9 +220,12 @@ struct DeleteAlerts: ViewModifier {
     }
 
     private func place(of secret: SecretSummary) -> String {
+        // Two secrets can share a key and a project. The list tells them apart by this ID.
+        let isShared = catalog.secrets.contains { $0.key == secret.key && $0.id != secret.id }
+        let id = isShared ? " Its ID starts with \(secret.id.shortText)." : ""
         guard let name = secret.projectIDs.first.flatMap({ catalog.project($0)?.name }) else {
-            return "It is not in a project."
+            return "It is not in a project.\(id)"
         }
-        return "It is in the project \(name)."
+        return "It is in the project \(name).\(id)"
     }
 }

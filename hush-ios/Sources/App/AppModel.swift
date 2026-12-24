@@ -380,6 +380,12 @@ extension SessionPhase {
         copiedSecret = current.id
     }
 
+    /// A copy from the value editor follows the same rules: this device only, 30 seconds, gone with a lock.
+    func copyTyped(_ text: String) {
+        clipboard.copy(text)
+        copiedSecret = nil
+    }
+
     // MARK: Add
 
     func openCreate() {

@@ -94,8 +94,11 @@ struct EditDraft: Equatable {
         return draft
     }
 
+    /// `==` also calls two different spellings of one accented letter equal.
+    private static func same(_ typed: String, _ original: String) -> Bool { typed.utf8.elementsEqual(original.utf8) }
+
     var isChanged: Bool {
-        key != originalKey || note != originalNote || projectID != originalProjectID || newValue != nil
+        !Self.same(key, originalKey) || !Self.same(note, originalNote) || projectID != originalProjectID || newValue != nil
     }
 
     /// What the last save complained about, until the person fixes that field.
@@ -118,8 +121,8 @@ struct EditDraft: Equatable {
         // Without the secret, the form cannot tell what changed.
         heldPatch ?? SecretPatch(
             revision: revision,
-            key: key == originalKey ? nil : key,
-            note: note == originalNote ? nil : note,
+            key: Self.same(key, originalKey) ? nil : key,
+            note: Self.same(note, originalNote) ? nil : note,
             projectID: projectID == originalProjectID ? nil : .some(projectID),
             value: newValue,
             isUnconfirmed: isUnconfirmed

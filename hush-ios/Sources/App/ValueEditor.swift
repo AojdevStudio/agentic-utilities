@@ -8,11 +8,16 @@ struct ValueEditor: UIViewRepresentable {
     let label: String
     let identifier: String
     @Binding var text: String
+    /// Takes the text that the person copies or cuts. The normal clipboard keeps it after a lock.
+    let onCopy: (String) -> Void
 
     private static let maxHeight: CGFloat = 220
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+    func makeUIView(context: Context) -> SecretTextView {
+        let view = SecretTextView()
+        view.onCopy = onCopy
+        // A drag would carry the text into another app.
+        view.textDragInteraction?.isEnabled = false
         view.delegate = context.coordinator
         view.backgroundColor = .clear
         view.textContainerInset = .zero
@@ -33,13 +38,14 @@ struct ValueEditor: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
+    func updateUIView(_ view: SecretTextView, context: Context) {
         context.coordinator.text = $text
+        view.onCopy = onCopy
         if view.text != text { view.text = text }
         view.isEditable = context.environment.isEnabled
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: SecretTextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
         let height = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         return CGSize(width: width, height: min(height, Self.maxHeight))
@@ -53,6 +59,35 @@ struct ValueEditor: UIViewRepresentable {
         init(text: Binding<String>) { self.text = text }
 
         func textViewDidChange(_ view: UITextView) { text.wrappedValue = view.text }
+    }
+}
+
+/// A text view for a secret. Its text leaves only through `onCopy`.
+final class SecretTextView: UITextView {
+    var onCopy: (String) -> Void = { _ in }
+
+    private var selectedText: String? {
+        selectedTextRange.flatMap { text(in: $0) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    override func copy(_ sender: Any?) {
+        if let selectedText { onCopy(selectedText) }
+    }
+
+    override func cut(_ sender: Any?) {
+        guard isEditable, let selectedText else { return }
+        onCopy(selectedText)
+        deleteBackward()
+    }
+
+    /// Share, Look Up, Translate and the like would hand the text to something else.
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        let allowed = [
+            #selector(UIResponderStandardEditActions.cut), #selector(UIResponderStandardEditActions.copy),
+            #selector(UIResponderStandardEditActions.paste), #selector(UIResponderStandardEditActions.select),
+            #selector(UIResponderStandardEditActions.selectAll), #selector(UIResponderStandardEditActions.delete),
+        ]
+        return allowed.contains(action) && super.canPerformAction(action, withSender: sender)
     }
 }
 

@@ -138,6 +138,7 @@ extension SessionPhase {
             tokenDraft = ""
             isReplacingToken = false
             unlockFailure = nil
+            canPromptByItself = false
             return true
         } catch {
             if started == epoch { connectFailure = error }
@@ -198,6 +199,12 @@ extension SessionPhase {
         isConnecting = false
         isReplacingToken = false
         connectFailure = nil
+    }
+
+    /// Scene is on its way out, or covered by a system prompt. Do not start a prompt now. It would fail
+    /// and use up this visit's one.
+    func resignActive() {
+        isActive = false
     }
 
     /// Scene is active again. Take back a copied value that is still on the pasteboard, so Lock clears it.

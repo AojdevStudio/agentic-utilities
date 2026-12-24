@@ -124,9 +124,10 @@ import XCTest
         unlock()
     }
 
-    /// Going to the background locks. The app opens again by itself, without the revealed value.
+    /// Going to the background locks and clears the revealed value. The return needs a new device
+    /// prompt. It is cancelled here, so the lock screen shows.
     func testBackgroundLocksAndClearsTheOpenSecret() {
-        launch("saved")
+        launch("cancelledReturn")
         unlock()
         rows().element(boundBy: 0).tap()
         XCTAssertTrue(element("reveal-button").waitForExistence(timeout: 5))
@@ -136,7 +137,8 @@ import XCTest
         XCUIDevice.shared.press(.home)
         app.activate()
 
-        unlock()
+        XCTAssertTrue(app.buttons["unlock-button"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["add-button"].exists)
         XCTAssertFalse(element("detail-value").exists)
         XCTAssertFalse(element("detail-value-masked").exists)
     }

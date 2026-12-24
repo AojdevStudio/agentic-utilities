@@ -114,6 +114,19 @@ import UIKit
         #expect(model.store.phase.catalog != nil)
     }
 
+    /// Leaving again before the prompt starts must not use up the visit's one prompt.
+    @Test func aSceneOnItsWayOutKeepsThePromptForLater() async {
+        let (model, credentials) = savedModel()
+        model.enterForeground()
+        model.resignActive()
+        await model.restore()
+        #expect(credentials.loads == 0)
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(credentials.loads == 1)
+        #expect(model.store.phase.catalog != nil)
+    }
+
     /// The prompt itself makes the scene inactive, then active. That must not show it again.
     @Test func aCancelledPromptComesBackOnlyOnTheNextVisit() async {
         let (model, credentials) = savedModel(loadFailure: .deviceAuthenticationCancelled)
@@ -121,6 +134,7 @@ import UIKit
         await model.restore()
         #expect(model.unlockFailure == .deviceAuthenticationCancelled)
         for _ in 0..<3 {
+            model.resignActive()
             model.enterForeground()
             await model.unlockByItself()
         }

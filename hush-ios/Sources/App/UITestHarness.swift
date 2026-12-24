@@ -24,6 +24,12 @@ enum UITestHarness {
             makeConnection: { _ in FakeConnection(server: server) }
         )
     }
+
+    /// Outlives a slow UI test runner, which can take more than 30 seconds from Copy to Paste.
+    @MainActor static func clipboard(environment: [String: String] = ProcessInfo.processInfo.environment) -> Clipboard? {
+        guard environment["HUSH_UI_TEST_SCENARIO"].flatMap(Scenario.init) != nil else { return nil }
+        return Clipboard(lifetime: .seconds(300))
+    }
 }
 
 /// Placeholder vault. Two secrets share a key and project on purpose.

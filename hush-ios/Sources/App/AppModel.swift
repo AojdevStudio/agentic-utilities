@@ -83,14 +83,15 @@ extension SessionPhase {
     private(set) var isRefreshing = false
     private(set) var vaultFailure: VaultFailure?
 
-    @ObservationIgnored private let clipboard = Clipboard()
+    @ObservationIgnored private let clipboard: Clipboard
     /// Bumped whenever the vault view is cleared. Every async call compares against it.
     @ObservationIgnored private var epoch: UInt64 = 0
     /// Bumped for each detail request, so read A finishing after read B is dropped.
     @ObservationIgnored private var detailGeneration: UInt64 = 0
 
-    init(store: VaultStore) {
+    init(store: VaultStore, clipboard: Clipboard = Clipboard()) {
         self.store = store
+        self.clipboard = clipboard
     }
 
     var route: Route {

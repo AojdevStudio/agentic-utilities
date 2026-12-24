@@ -161,7 +161,7 @@ fn run_and_exec_accept_the_no_stdin_flag() {
 
 #[test]
 fn install_and_status_parse_with_no_extra_surface() {
-    for args in [["hush", "install"], ["hush", "status"]] {
+    for args in [["hush", "install"], ["hush", "status"], ["hush", "update"]] {
         if let Err(error) = parse(&args) {
             panic!("{args:?}: {}", error.kind());
         }
@@ -170,6 +170,8 @@ fn install_and_status_parse_with_no_extra_surface() {
         ["hush", "install", "--force"],
         ["hush", "install", "--token"],
         ["hush", "status", "--json"],
+        ["hush", "update", "--url"],
+        ["hush", "update", "--force"],
     ] {
         let kind = parse(&args).err().map(|error| error.kind());
         assert_eq!(

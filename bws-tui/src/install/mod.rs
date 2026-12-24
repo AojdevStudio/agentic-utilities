@@ -4,6 +4,7 @@
 mod accounts;
 mod acl;
 mod apply;
+mod children;
 mod custody;
 mod facts;
 mod host;
@@ -19,8 +20,10 @@ mod plan;
 mod prereq;
 mod publish;
 mod reach;
+mod release;
 mod status;
 pub(crate) mod sys;
+pub(crate) mod update;
 mod version;
 
 #[cfg(test)]

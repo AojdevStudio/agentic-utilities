@@ -1,6 +1,6 @@
 [package]
 name = "bws-tui"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 autobins = false
 description = "Interactive TUI and script-friendly client for a root broker daemon over Bitwarden Secrets Manager"
@@ -35,6 +35,8 @@ reqwest = { version = "0.12.28", default-features = false, features = ["hickory-
 tokio = { version = "1", features = ["rt", "time", "net"] }
 uuid = "1"
 libc = "0.2"
+ring = "0.17"
+semver = "1"
 toml = { version = "0.8", default-features = false, features = ["parse"] }
 
 [dev-dependencies]

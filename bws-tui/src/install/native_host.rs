@@ -277,3 +277,16 @@ pub(super) fn run_within(
         budget,
     )
 }
+
+pub(super) fn elevate_update(binary: &str) -> std::io::Error {
+    Command::new("/usr/bin/sudo")
+        .env_clear()
+        .current_dir("/")
+        .args(["--", binary, "update"])
+        .exec()
+}
+
+pub(super) fn curl(root: &Dir) -> Result<Command> {
+    let path = super::native_program::checked(root, Owner(0), "/usr/bin/curl")?;
+    Ok(Command::new(path))
+}

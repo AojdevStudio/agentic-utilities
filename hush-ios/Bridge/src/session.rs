@@ -166,9 +166,9 @@ impl Session {
     }
 
     /// Reads, compares, then sends exactly one update. The provider replaces
-    /// every field, so a kept value travels from the read into the write and
-    /// never crosses the C boundary. The server has no conditional write, so a
-    /// change that lands between the read and the write is not seen.
+    /// every field, so a kept value travels from the read into the write. The
+    /// server has no conditional write, so a change that lands between the read
+    /// and the write is not seen.
     fn update(&self, organization_id: Uuid, mut edit: SecretEdit) -> Result<Data, ErrorCode> {
         let until = Instant::now() + self.deadline;
         let mut current = self.fetch(edit.id, until).map_err(before_write_code)?;

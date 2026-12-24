@@ -41,8 +41,8 @@ struct Draft: Equatable {
 private struct Unfinished {
     /// Set when the add form was open.
     var draft: Draft?
-    /// Set when the edit form was open, or about to open.
-    var edit: PendingEdit?
+    /// Set when the edit form was open.
+    var edit: UnfinishedEdit?
     var selection: SecretID?
 }
 
@@ -78,8 +78,7 @@ extension SessionPhase {
             guard selection != oldValue else { return }
             isRevealed = false
             copiedSecret = nil
-            // An edit with typed text waits for its secret. A bare request to open the form does not.
-            if let pending = pendingEdit, pending.id != selection, !pending.patch.hasInput { pendingEdit = nil }
+            if editRequest != selection { editRequest = nil }
             if detail.id != selection {
                 detailGeneration &+= 1
                 detail = .idle
@@ -94,8 +93,12 @@ extension SessionPhase {
     var draft = Draft()
     var isSaving = false
     var edit: EditDraft?
-    /// An edit that opens when its secret is read.
-    var pendingEdit: PendingEdit?
+    /// The form reads the secret again. No write is under way.
+    var isCheckingEdit = false
+    /// Opens the form when this secret is read. It holds no typed text.
+    var editRequest: SecretID?
+    /// Bumped when the form closes or reads again, so a late answer is dropped.
+    @ObservationIgnored var editGeneration: UInt64 = 0
     /// The secret the delete question is about.
     var deleteTarget: SecretSummary?
     var isDeleting = false
@@ -179,6 +182,7 @@ extension SessionPhase {
         } catch {
             if started == epoch { unlockFailure = error }
         }
+        await readHeldEdit()
     }
 
     func beginReplacingToken() {
@@ -236,9 +240,9 @@ extension SessionPhase {
     /// `pendingCreate` tracks it.
     private var currentWork: Unfinished? {
         guard store.phase.catalog != nil else { return nil }
-        var editing = pendingEdit
+        var editing: UnfinishedEdit?
         if sheet == .edit, let edit {
-            editing = PendingEdit(id: edit.id, patch: edit.patch)
+            editing = UnfinishedEdit(id: edit.id, patch: edit.patch)
             // Unlike an add, an edit can be checked after the unlock: the secret has an ID to read.
             if isSaving { editing?.patch.isUnconfirmed = true }
         }
@@ -248,17 +252,7 @@ extension SessionPhase {
     private func resumeUnfinished() {
         guard let work = unfinished, let catalog = store.phase.catalog else { return }
         unfinished = nil
-        if let editing = work.edit {
-            if catalog.secret(editing.id) == nil {
-                edit = EditDraft(missing: editing.id, patch: editing.patch)
-                sheet = .edit
-                return
-            }
-            // The form opens when the secret is read again.
-            pendingEdit = editing
-            selection = editing.id
-            return
-        }
+        if let editing = work.edit { return resume(editing, in: catalog) }
         if let id = work.selection, catalog.secret(id) != nil { selection = id }
         guard var draft = work.draft else { return }
         if let project = draft.projectID, catalog.project(project) == nil {
@@ -290,7 +284,9 @@ extension SessionPhase {
         draft = Draft()
         isSaving = false
         edit = nil
-        pendingEdit = nil
+        editRequest = nil
+        editGeneration &+= 1
+        isCheckingEdit = false
         deleteTarget = nil
         isDeleting = false
         deleteProblem = nil
@@ -332,8 +328,10 @@ extension SessionPhase {
             guard request == detailGeneration, selection == old.id, sheet == nil, fetched != old else { return }
             showDetail(fetched)
         } catch {
-            guard request == detailGeneration, selection == old.id, error == .missing else { return }
+            guard request == detailGeneration, selection == old.id, sheet == nil, error == .missing else { return }
             detail = .failed(old.id, error)
+            isRevealed = false
+            copiedSecret = nil
         }
     }
 
@@ -356,11 +354,10 @@ extension SessionPhase {
             let fetched = try await store.read(id)
             guard request == detailGeneration, selection == id, !Task.isCancelled else { return }
             detail = .loaded(fetched)
-            openPendingEdit()
+            openRequestedEdit()
         } catch {
             guard request == detailGeneration, selection == id, !Task.isCancelled else { return }
             detail = .failed(id, error)
-            if error == .missing { openPendingEditOfMissingSecret() }
         }
     }
 

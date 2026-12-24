@@ -41,12 +41,6 @@ struct SecretDetailView: View {
             List {
                 FailureMessage(failure: failure, context: .vault)
                 Button("Try again") { Task { await model.retryDetail() } }
-                if model.pendingEdit?.id == id, model.pendingEdit?.patch.hasInput == true {
-                    Text("Your unsaved changes to this secret are kept. They open when Hush can read it.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("edit-waiting")
-                }
             }
         default:
             List {

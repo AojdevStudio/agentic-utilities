@@ -17,12 +17,16 @@ struct EditSecretView: View {
 
     private var isReplacingValue: Bool { draft.newValue != nil }
     /// The check compares the form with Bitwarden, so the form must hold what was sent.
-    private var isFrozen: Bool { model.isSaving || draft.isUnconfirmed }
+    private var isFrozen: Bool {
+        model.isSaving || model.isCheckingEdit || draft.isUnconfirmed || draft.heldPatch != nil
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                if let notice = draft.notice {
+                if draft.heldPatch != nil {
+                    Section { heldView }
+                } else if let notice = draft.notice {
                     Section { noticeView(notice) }
                 }
 
@@ -67,7 +71,7 @@ struct EditSecretView: View {
             .hushListBackground()
             .navigationTitle("Edit secret")
             .navigationBarTitleDisplayMode(.inline)
-            .interactiveDismissDisabled(model.isSaving || draft.isChanged)
+            .interactiveDismissDisabled(model.isSaving || draft.isChanged || draft.heldPatch != nil)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { model.cancelEdit() }
@@ -76,7 +80,7 @@ struct EditSecretView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.isSaving ? "Saving" : "Save") { Task { await model.saveEdit() } }
-                        .disabled(model.isSaving || !draft.isChanged || draft.isUnconfirmed)
+                        .disabled(model.isSaving || model.isCheckingEdit || !draft.canSave)
                         .keyboardShortcut("s", modifiers: .command)
                         .accessibilityIdentifier("edit-save")
                 }
@@ -111,6 +115,25 @@ struct EditSecretView: View {
         }
     }
 
+    /// After an unlock the form shows the typed text at once and gets the secret behind it.
+    @ViewBuilder
+    private var heldView: some View {
+        if case .failure(let failure) = draft.notice {
+            FailureMessage(failure: failure, context: .vault)
+            Text("Your changes are still here. Hush has to read the secret before you can save them.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button("Try again") { Task { await model.readHeldEdit() } }
+                .accessibilityIdentifier("edit-read-again")
+        } else {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Getting the newest version").foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
     @ViewBuilder
     private func noticeView(_ notice: EditNotice) -> some View {
         switch notice {
@@ -126,8 +149,8 @@ struct EditSecretView: View {
             )
         case .unconfirmed:
             note("Hush could not confirm the save.", "It may have gone through. Check before you change anything else.")
-            Button(model.isSaving ? "Checking" : "Check now") { Task { await model.checkUnconfirmedEdit() } }
-                .disabled(model.isSaving)
+            Button(model.isCheckingEdit ? "Checking" : "Check now") { Task { await model.checkUnconfirmedEdit() } }
+                .disabled(model.isCheckingEdit)
                 .accessibilityIdentifier("edit-check")
             if let failure = draft.checkFailure { FailureMessage(failure: failure, context: .vault) }
         case .notSaved:

@@ -285,25 +285,33 @@ private final class Vault: Sendable {
         #expect(model.edit?.notice == .newerVersion)
     }
 
-    /// No network right after the unlock. The typed text waits, also when the person looks elsewhere first.
-    @Test func typedTextOutlivesAFailedReadAfterTheReturn() async {
+    /// No network right after the unlock. The form is open with the typed text, and waits for a read.
+    @Test func typedTextStaysOnScreenWhenTheReadFails() async {
         let model = await editing()
         model.edit?.newValue = "placeholder-half"
         model.enterBackground()
         model.enterForeground()
         vault.failReads("network")
         await model.unlockByItself()
-        await model.loadDetail(Fixture.stripe.id)
-        #expect(model.sheet == nil)
-
-        model.selection = nil
-        await leaveAndReturn(model)
-        model.selection = nil
-        vault.failReads(nil)
-        model.selection = Fixture.stripe.id
-        await model.loadDetail(Fixture.stripe.id)
         #expect(model.sheet == .edit)
         #expect(model.edit?.newValue == "placeholder-half")
+        #expect(model.edit?.key == Fixture.stripe.key)
+        #expect(model.edit?.notice == .failure(.network))
+        #expect(model.edit?.canSave == false, "nothing is known about the secret yet")
+        await model.saveEdit()
+        #expect(vault.writes == 0)
+
+        await leaveAndReturn(model)
+        #expect(model.edit?.newValue == "placeholder-half", "a second trip lost it")
+
+        vault.failReads(nil)
+        await model.readHeldEdit()
+        #expect(model.edit?.heldPatch == nil)
+        #expect(model.edit?.notice == nil)
+        #expect(model.edit?.note == Fixture.stripeDetail.note)
+        await model.saveEdit()
+        #expect(vault.stripe?.value == "placeholder-half")
+        #expect(vault.stripe?.note == Fixture.stripeDetail.note)
     }
 
     /// The list still had the secret, and the read a moment later did not find it.
@@ -314,10 +322,64 @@ private final class Vault: Sendable {
         model.enterForeground()
         vault.failReads("permission")
         await model.unlockByItself()
-        await model.loadDetail(Fixture.stripe.id)
         #expect(model.sheet == .edit)
         #expect(model.edit?.newValue == "placeholder-half")
         #expect(model.edit?.notice == .failure(.missing))
+        #expect(model.edit?.canSave == false)
+    }
+
+    /// Once the form is closed, nothing of the edit is left to come back over other work.
+    @Test func aCancelledEditNeverComesBackOverAnAdd() async {
+        let model = await editing()
+        model.edit?.newValue = "placeholder-half"
+        model.enterBackground()
+        model.enterForeground()
+        vault.failReads("network")
+        await model.unlockByItself()
+        model.cancelEdit()
+
+        model.openCreate()
+        model.draft.key = "NEW_ONE"
+        await leaveAndReturn(model)
+        #expect(model.sheet == .create)
+        #expect(model.draft.key == "NEW_ONE")
+        #expect(model.edit == nil)
+    }
+
+    /// The person cancels while the secret is read, and opens the form again. The late answer must not
+    /// put the old text back.
+    @Test func aLateReadDoesNotReopenACancelledForm() async {
+        let gate = Gate()
+        let holds = OSAllocatedUnfairLock(initialState: false)
+        let model = await openModel { request in
+            if case .read = request, holds.withLock({ $0 }) { await gate.wait() }
+        }
+        model.beginEdit(Fixture.stripe.id)
+        model.edit?.note = "old text"
+        vault.fail(.lostBefore)
+        await model.saveEdit()
+        holds.withLock { $0 = true }
+        let check = Task { await model.checkUnconfirmedEdit() }
+        while !model.isCheckingEdit { await Task.yield() }
+        model.cancelEdit()
+        #expect(model.sheet == nil)
+        model.beginEdit(Fixture.stripe.id)
+        #expect(model.edit?.note == Fixture.stripeDetail.note)
+        holds.withLock { $0 = false }
+        await gate.open()
+        await check.value
+        #expect(model.edit?.note == Fixture.stripeDetail.note)
+        #expect(model.edit?.notice == nil)
+    }
+
+    @Test func aRowThatWasDeletedDoesNotComeBackThroughARead() async throws {
+        let model = await openModel()
+        vault.empty()
+        await model.refresh()
+        #expect(model.store.phase.catalog?.secrets.isEmpty == true)
+        vault.state.withLock { $0.secrets = [Fixture.stripeDetail] }
+        _ = try await model.store.read(Fixture.stripe.id)
+        #expect(model.store.phase.catalog?.secrets.isEmpty == true)
     }
 
     @Test func aPatchHoldsNothingThePersonDidNotType() {
@@ -372,7 +434,7 @@ private final class Vault: Sendable {
         await model.unlock()
         #expect(model.sheet == nil)
         #expect(model.edit == nil)
-        #expect(model.pendingEdit == nil)
+        #expect(model.editRequest == nil)
     }
 
     // MARK: Delete

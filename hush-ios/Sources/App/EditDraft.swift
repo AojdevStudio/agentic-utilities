@@ -14,12 +14,10 @@ struct SecretPatch: Equatable {
 
     /// Opens the form on the secret as it is.
     static let none = SecretPatch()
-
-    var hasInput: Bool { key != nil || note != nil || projectID != nil || value != nil }
 }
 
-/// An edit waiting for a fresh read of its secret.
-struct PendingEdit: Equatable {
+/// An unfinished edit, put aside while Hush is locked.
+struct UnfinishedEdit: Equatable {
     let id: SecretID
     var patch: SecretPatch
 }
@@ -52,6 +50,8 @@ struct EditDraft: Equatable {
     var notice: EditNotice?
     /// Why the check of an unconfirmed save did not work.
     var checkFailure: VaultFailure?
+    /// Set after an unlock, until the secret is read again. The form shows the typed text and waits.
+    private(set) var heldPatch: SecretPatch?
 
     /// Lays the person's changes over the secret as it is now.
     init(_ detail: SecretDetail, patch: SecretPatch = .none) {
@@ -67,17 +67,31 @@ struct EditDraft: Equatable {
         if let base = patch.revision, base != detail.revision { notice = .newerVersion }
     }
 
-    /// The secret is gone. The typed text stays readable, so the person can copy it out.
-    init(missing id: SecretID, patch: SecretPatch) {
+    /// Shows typed text without the secret itself. `known` is its row in the list, if it still has one.
+    private init(_ id: SecretID, known: SecretSummary?, patch: SecretPatch) {
         self.id = id
         revision = patch.revision ?? ""
-        originalKey = ""
+        originalKey = known?.key ?? ""
         originalNote = ""
-        key = patch.key ?? ""
+        originalProjectID = known?.projectIDs.first
+        key = patch.key ?? originalKey
         note = patch.note ?? ""
-        projectID = patch.projectID ?? nil
+        projectID = patch.projectID ?? originalProjectID
         newValue = patch.value
-        notice = .failure(.missing)
+    }
+
+    /// The form right after an unlock. It opens at once, so typed text never waits out of sight.
+    static func held(_ edit: UnfinishedEdit, known: SecretSummary?) -> EditDraft {
+        var draft = EditDraft(edit.id, known: known, patch: edit.patch)
+        draft.heldPatch = edit.patch
+        return draft
+    }
+
+    /// The secret is gone. The typed text stays, so the person can copy it out.
+    static func missing(_ id: SecretID, known: SecretSummary?, patch: SecretPatch) -> EditDraft {
+        var draft = EditDraft(id, known: known, patch: patch)
+        draft.notice = .failure(.missing)
+        return draft
     }
 
     var isChanged: Bool {
@@ -86,8 +100,13 @@ struct EditDraft: Equatable {
 
     var isUnconfirmed: Bool { notice == .unconfirmed }
 
+    var canSave: Bool {
+        isChanged && heldPatch == nil && !isUnconfirmed && notice != .failure(.missing)
+    }
+
     var patch: SecretPatch {
-        SecretPatch(
+        // Without the secret, the form cannot tell what changed.
+        heldPatch ?? SecretPatch(
             revision: revision,
             key: key == originalKey ? nil : key,
             note: note == originalNote ? nil : note,
@@ -119,42 +138,51 @@ extension AppModel {
     /// Opens the form at once when the secret is on screen. Otherwise it opens after the read.
     func beginEdit(_ id: SecretID) {
         guard store.phase.catalog?.secret(id) != nil else { return }
-        // Typed text that still waits for this secret opens instead of an empty edit.
-        if pendingEdit?.id != id { pendingEdit = PendingEdit(id: id, patch: .none) }
+        editRequest = id
         selection = id
-        openPendingEdit()
+        openRequestedEdit()
         // The row can be selected already with a failed read. Nothing else would start a new one.
         if case .failed(id, _) = detail { Task { await retryDetail() } }
     }
 
+    func openRequestedEdit() {
+        guard let id = editRequest, case .loaded(let detail) = detail, detail.id == id else { return }
+        editRequest = nil
+        present(detail, patch: .none)
+    }
+
     func cancelEdit() {
+        editGeneration &+= 1
+        isCheckingEdit = false
         edit = nil
-        sheet = nil
+        if sheet == .edit { sheet = nil }
     }
 
     /// The sheet can also close by a swipe, which does not clear the draft.
     func sheetClosed() {
-        if sheet == nil { edit = nil }
+        if sheet != .edit { edit = nil }
     }
 
-    /// The secret of a waiting edit is gone. The form still opens, so the typed text can be copied out.
-    func openPendingEditOfMissingSecret() {
-        guard let pending = pendingEdit, pending.id == selection, pending.patch.hasInput else { return }
-        pendingEdit = nil
-        edit = EditDraft(missing: pending.id, patch: pending.patch)
+    /// Brings an unfinished edit back after the unlock, in an open form.
+    func resume(_ unfinished: UnfinishedEdit, in catalog: Catalog) {
+        let known = catalog.secret(unfinished.id)
+        if known != nil { selection = unfinished.id }
+        edit = known == nil
+            ? .missing(unfinished.id, known: nil, patch: unfinished.patch)
+            : .held(unfinished, known: known)
         sheet = .edit
     }
 
-    /// Opens a waiting edit once its secret is read. A save that was under way is checked first.
-    func openPendingEdit() {
-        guard let pending = pendingEdit, case .loaded(let detail) = detail, detail.id == pending.id else { return }
-        pendingEdit = nil
-        present(detail, patch: pending.patch)
+    /// Reads the secret for a form that came back after an unlock.
+    func readHeldEdit() async {
+        guard !isCheckingEdit, let draft = edit, let patch = draft.heldPatch else { return }
+        edit?.notice = nil
+        await reread(patch, of: draft.id)
     }
 
     /// Validates, then sends the edit once. Never retries.
     func saveEdit() async {
-        guard !isSaving, var draft = edit, !draft.isUnconfirmed, case .unlocked(let catalog) = store.phase else { return }
+        guard !isSaving, !isCheckingEdit, var draft = edit, draft.canSave, case .unlocked(let catalog) = store.phase else { return }
         let change: SecretEdit
         do throws(NewSecret.Invalid) {
             change = try draft.validated(in: catalog)
@@ -162,7 +190,6 @@ extension AppModel {
             edit?.invalid = error
             return
         }
-        guard draft.isChanged else { return cancelEdit() }
         draft.invalid = nil
         draft.notice = nil
         edit = draft
@@ -170,43 +197,45 @@ extension AppModel {
         isSaving = true
         let outcome = await store.update(change)
         guard started == epoch else { return }
+        isSaving = false
         switch outcome {
         case .saved(let saved):
-            isSaving = false
             finishEdit(with: saved)
         case .rejected(.conflict):
             // Nothing was written. Bring in the newer version under the changes and let the person decide.
-            await reread(draft.patch, of: draft.id, started: started)
+            await reread(draft.patch, of: draft.id)
         case .rejected(let failure):
-            isSaving = false
             edit?.notice = .failure(failure)
         case .unconfirmed:
-            isSaving = false
             edit?.notice = .unconfirmed
         }
     }
 
     /// Reads the secret to learn what an unconfirmed save did. It sends no write.
     func checkUnconfirmedEdit() async {
-        guard !isSaving, let draft = edit, draft.isUnconfirmed else { return }
+        guard !isSaving, !isCheckingEdit, let draft = edit, draft.isUnconfirmed else { return }
         edit?.checkFailure = nil
-        let started = epoch
-        isSaving = true
-        await reread(draft.patch, of: draft.id, started: started)
+        await reread(draft.patch, of: draft.id)
     }
 
-    private func reread(_ patch: SecretPatch, of id: SecretID, started: UInt64) async {
+    /// Lays `patch` over a fresh read. The person can cancel the form meanwhile, and then the answer is dropped.
+    private func reread(_ patch: SecretPatch, of id: SecretID) async {
+        editGeneration &+= 1
+        let (started, request) = (epoch, editGeneration)
+        isCheckingEdit = true
         do throws(VaultFailure) {
             let current = try await store.read(id)
-            guard started == epoch else { return }
-            isSaving = false
+            guard started == epoch, request == editGeneration else { return }
+            isCheckingEdit = false
             showDetail(current)
             present(current, patch: patch)
         } catch {
-            guard started == epoch else { return }
-            isSaving = false
-            // An unknown save stays unknown until a read works. A secret that is gone settles it.
-            if patch.isUnconfirmed, error != .missing {
+            guard started == epoch, request == editGeneration else { return }
+            isCheckingEdit = false
+            if error == .missing {
+                edit = .missing(id, known: store.phase.catalog?.secret(id), patch: patch)
+            } else if edit?.isUnconfirmed == true {
+                // An unknown save stays unknown until a read works.
                 edit?.checkFailure = error
             } else {
                 edit?.notice = .failure(error)

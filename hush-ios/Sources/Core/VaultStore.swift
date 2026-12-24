@@ -101,7 +101,7 @@ import Observation
         }
         guard data.id == id else { throw failure(for: BridgeError.malformed) }
         // A read is newer than the list. Without this, the list keeps an old name or project.
-        if case .unlocked(let current) = phase, current.secret(id) != data.detail.summary {
+        if case .unlocked(let current) = phase, let row = current.secret(id), row != data.detail.summary {
             phase = .unlocked(current.adding(data.detail.summary))
         }
         return data.detail

@@ -83,7 +83,7 @@ fn a_secret_changed_elsewhere_is_never_overwritten_or_deleted() {
     let mut renamed = delete_request();
     renamed["key"] = json!("OLD_NAME");
     let mut moved = delete_request();
-    moved["projectID"] = Value::Null;
+    moved.as_object_mut().unwrap().remove("projectID");
     for request in [renamed, moved] {
         assert_eq!(code(&cloud.call(request)), Some("conflict"));
     }

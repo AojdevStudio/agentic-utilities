@@ -83,6 +83,35 @@ import Testing
         #expect(store.phase == .locked)
     }
 
+    @Test func aLockDuringADeleteLeavesItUnknown() async throws {
+        let (sent, gate) = (Gate(), Gate())
+        let (store, _) = try await unlocked { request in
+            await sent.open(); await gate.wait()
+            return standardReply(request)
+        }
+        async let outcome = store.delete(Fixture.stripe)
+        await sent.wait()
+        store.lock()
+        await gate.open()
+        #expect(await outcome == .unconfirmed)
+        #expect(store.phase == .locked)
+    }
+
+    @Test func anEditIsCheckedBeforeItIsSent() {
+        func problem(key: String = "K", value: String? = nil, projectID: ProjectID? = Fixture.cafe.id) -> NewSecret.Invalid? {
+            do throws(NewSecret.Invalid) {
+                _ = try SecretEdit(id: Fixture.stripe.id, revision: "1", key: key, value: value, note: "", projectID: projectID,
+                                   originalProjectID: Fixture.cafe.id, in: Fixture.catalog)
+                return nil
+            } catch { return error }
+        }
+        #expect(problem() == nil)
+        #expect(problem(key: " ") == .emptyKey)
+        #expect(problem(value: "") == .emptyValue)
+        #expect(problem(projectID: nil) == .missingProject)
+        #expect(problem(projectID: ProjectID(UUID())) == .unknownProject)
+    }
+
     /// The list named this secret, so a refused read means that it is gone or out of reach.
     @Test func aReadOfAListedSecretThatIsRefusedMeansItIsMissing() async throws {
         let (store, _) = try await unlocked { _ in Reply.error("permission") }
@@ -101,12 +130,14 @@ import Testing
 
     @Test func anEditIsRecognizedInAReadOnlyWhenEverythingMatches() throws {
         let asked = try edit(value: "caf\u{e9}")
-        func stored(value: String, note: String = "n") -> SecretDetail {
-            SecretDetail(id: Fixture.stripe.id, key: "RENAMED", value: value, note: note, projectID: Fixture.infra.id, revision: "2")
+        func stored(value: String, note: String = "n", id: SecretID = Fixture.stripe.id) -> SecretDetail {
+            SecretDetail(id: id, key: "RENAMED", value: value, note: note, projectID: Fixture.infra.id, revision: "2")
         }
         #expect(asked.matches(stored(value: "caf\u{e9}")))
         #expect(!asked.matches(stored(value: "cafe\u{301}")), "equal text, different bytes")
         #expect(!asked.matches(stored(value: "caf\u{e9}", note: "other")))
         #expect(try edit().matches(stored(value: "anything")), "a kept value is not compared")
+        // Bitwarden allows a second secret with the same key in the same project.
+        #expect(!asked.matches(stored(value: "caf\u{e9}", id: SecretID(UUID()))), "a twin is not this secret")
     }
 }

@@ -197,10 +197,10 @@ nonisolated struct SecretEdit: Sendable {
         self.projectID = projectID
     }
 
-    /// True when `detail` already holds everything this edit asked for.
+    /// True when `detail` is this secret and already holds everything this edit asked for.
     func matches(_ detail: SecretDetail) -> Bool {
         // `==` also calls two different spellings of one accented letter equal. The bytes must match.
-        detail.key.utf8.elementsEqual(key.utf8) && detail.projectID == projectID
+        detail.id == id && detail.key.utf8.elementsEqual(key.utf8) && detail.projectID == projectID
             && detail.note.trimmingCharacters(in: .whitespacesAndNewlines).utf8.elementsEqual(note.utf8)
             && value.map { detail.value.utf8.elementsEqual($0.utf8) } != false
     }

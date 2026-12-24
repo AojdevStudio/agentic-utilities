@@ -156,7 +156,7 @@ validator uses.
 | --- | --- |
 | whole request | 1 to 524288 bytes |
 | `token` | 1 to 1024 bytes |
-| `key` | 1 to 500 characters, not only whitespace |
+| `key` of `create` and `update` | 1 to 500 characters, not only whitespace |
 | `value` | 1 to 25000 characters |
 | `note` | 0 to 7000 characters, not only whitespace when not empty |
 | `id`, `projectID` | a valid UUID |

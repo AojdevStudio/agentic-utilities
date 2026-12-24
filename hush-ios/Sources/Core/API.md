@@ -165,7 +165,7 @@ Core sends one UTF-8 JSON object per `hush_session_call`:
 | update | `{"op":"update","id","revision","key","value"?,"note","projectID"?}` | same as read |
 | delete | `{"op":"delete","id","key","projectID"?}` | `{"id":"uuid"}` |
 
-Replies: `{"ok":true,"data":…}` or `{"ok":false,"error":{"code":"…"}}`. Codes: `invalid_request`, `invalid_token`, `authentication`, `permission`, `network`, `locked`, `unknown_create`, `missing`, `conflict`, `read_only`, `unknown_write`, `internal`. This matches `Bridge/contract.md`. For create, only `invalid_request`, `authentication`, `permission`, `locked`, and `network` count as rejected. Every other create failure is unconfirmed.
+Replies: `{"ok":true,"data":…}` or `{"ok":false,"error":{"code":"…"}}`. Codes: `invalid_request`, `invalid_token`, `authentication`, `permission`, `network`, `locked`, `unknown_create`, `missing`, `conflict`, `read_only`, `unknown_write`, `internal`. This matches `Bridge/contract.md`. For a write, `invalid_request`, `authentication`, `permission`, `locked`, `network`, `missing`, `conflict` and `read_only` count as rejected: nothing was written. Every other failure of a write is unconfirmed.
 
 The bridge also rejects with `invalid_request` a key over 500 characters, a value over 25000, a note over 7000, or a note that is only whitespace. `NewSecret` does not check these, so they arrive as `.rejected(.invalidInput)`.
 

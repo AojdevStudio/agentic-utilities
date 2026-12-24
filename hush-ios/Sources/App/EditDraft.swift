@@ -14,6 +14,8 @@ struct SecretPatch: Equatable {
 
     /// Opens the form on the secret as it is.
     static let none = SecretPatch()
+
+    var hasInput: Bool { key != nil || note != nil || projectID != nil || value != nil }
 }
 
 /// An edit waiting for a fresh read of its secret.
@@ -48,6 +50,8 @@ struct EditDraft: Equatable {
 
     var invalid: NewSecret.Invalid?
     var notice: EditNotice?
+    /// Why the check of an unconfirmed save did not work.
+    var checkFailure: VaultFailure?
 
     /// Lays the person's changes over the secret as it is now.
     init(_ detail: SecretDetail, patch: SecretPatch = .none) {
@@ -115,14 +119,30 @@ extension AppModel {
     /// Opens the form at once when the secret is on screen. Otherwise it opens after the read.
     func beginEdit(_ id: SecretID) {
         guard store.phase.catalog?.secret(id) != nil else { return }
-        pendingEdit = PendingEdit(id: id, patch: .none)
+        // Typed text that still waits for this secret opens instead of an empty edit.
+        if pendingEdit?.id != id { pendingEdit = PendingEdit(id: id, patch: .none) }
         selection = id
         openPendingEdit()
+        // The row can be selected already with a failed read. Nothing else would start a new one.
+        if case .failed(id, _) = detail { Task { await retryDetail() } }
     }
 
     func cancelEdit() {
         edit = nil
         sheet = nil
+    }
+
+    /// The sheet can also close by a swipe, which does not clear the draft.
+    func sheetClosed() {
+        if sheet == nil { edit = nil }
+    }
+
+    /// The secret of a waiting edit is gone. The form still opens, so the typed text can be copied out.
+    func openPendingEditOfMissingSecret() {
+        guard let pending = pendingEdit, pending.id == selection, pending.patch.hasInput else { return }
+        pendingEdit = nil
+        edit = EditDraft(missing: pending.id, patch: pending.patch)
+        sheet = .edit
     }
 
     /// Opens a waiting edit once its secret is read. A save that was under way is checked first.
@@ -169,6 +189,7 @@ extension AppModel {
     /// Reads the secret to learn what an unconfirmed save did. It sends no write.
     func checkUnconfirmedEdit() async {
         guard !isSaving, let draft = edit, draft.isUnconfirmed else { return }
+        edit?.checkFailure = nil
         let started = epoch
         isSaving = true
         await reread(draft.patch, of: draft.id, started: started)
@@ -179,13 +200,17 @@ extension AppModel {
             let current = try await store.read(id)
             guard started == epoch else { return }
             isSaving = false
-            detail = .loaded(current)
+            showDetail(current)
             present(current, patch: patch)
         } catch {
             guard started == epoch else { return }
             isSaving = false
-            // An unknown save stays unknown until a read works.
-            edit?.notice = patch.isUnconfirmed ? .unconfirmed : .failure(error == .permission ? .missing : error)
+            // An unknown save stays unknown until a read works. A secret that is gone settles it.
+            if patch.isUnconfirmed, error != .missing {
+                edit?.checkFailure = error
+            } else {
+                edit?.notice = .failure(error)
+            }
         }
     }
 
@@ -211,6 +236,7 @@ extension AppModel {
 
     /// Asks first. The question names the secret and its project.
     func askToDelete(_ id: SecretID) {
+        guard !isDeleting else { return }
         deleteTarget = store.phase.catalog?.secret(id)
     }
 
@@ -221,12 +247,12 @@ extension AppModel {
         isDeleting = true
         let outcome = await store.delete(secret)
         guard started == epoch else { return }
-        isDeleting = false
+        defer { if started == epoch { isDeleting = false } }
         switch outcome {
         case .deleted:
             if selection == secret.id { selection = nil }
         case .rejected(let failure):
-            // The list was out of date. Show what is there now.
+            // The list and the open secret were out of date. Show what is there now.
             if failure == .missing || failure == .conflict { await refresh() }
             guard started == epoch else { return }
             deleteProblem = DeleteProblem(key: secret.key, failure: failure)

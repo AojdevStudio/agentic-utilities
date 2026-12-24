@@ -89,6 +89,8 @@ pub fn read_code(failure: Failure) -> ErrorCode {
 /// that may have stored the secret is `UnknownCreate`.
 pub fn create_code(failure: Failure) -> ErrorCode {
     match failure {
+        // A proxy can answer 408 or 499 after it passed the request on.
+        Failure::Status(408 | 499) => ErrorCode::UnknownCreate,
         Failure::Status(status @ 400..=499) => status_code(status).unwrap_or(ErrorCode::Network),
         Failure::Validation => ErrorCode::InvalidRequest,
         Failure::Status(_)

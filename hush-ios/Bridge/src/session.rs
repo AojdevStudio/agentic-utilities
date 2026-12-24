@@ -214,7 +214,9 @@ impl Session {
         match results.iter().find(|result| result.id == target.id) {
             Some(result) => match result.error.as_deref() {
                 None | Some("") => Ok(Data::Deleted(DeletedSecret { id: target.id })),
-                Some("access denied") => Err(ErrorCode::ReadOnly),
+                Some(error) if error.eq_ignore_ascii_case("access denied") => {
+                    Err(ErrorCode::ReadOnly)
+                }
                 Some(_) => Err(ErrorCode::UnknownWrite),
             },
             None => Err(ErrorCode::UnknownWrite),

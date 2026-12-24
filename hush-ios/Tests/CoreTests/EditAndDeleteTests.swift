@@ -11,6 +11,7 @@ private final class Vault: Sendable {
     struct State: Sendable {
         var secrets = [Fixture.stripeDetail]
         var failure = Failure.none
+        var readFailure: String?
         var writes = 0
     }
 
@@ -19,6 +20,7 @@ private final class Vault: Sendable {
     var writes: Int { state.withLock { $0.writes } }
     var stripe: SecretDetail? { state.withLock { $0.secrets.first { $0.id == Fixture.stripe.id } } }
     func fail(_ failure: Failure) { state.withLock { $0.failure = failure } }
+    func failReads(_ code: String?) { state.withLock { $0.readFailure = code } }
 
     /// Someone else writes.
     func change(key: String? = nil, note: String? = nil) {
@@ -39,6 +41,7 @@ private final class Vault: Sendable {
             case .catalog:
                 return Reply.catalog(Catalog(projects: [Fixture.infra, Fixture.cafe], secrets: state.secrets.map(\.summary)))
             case .read(let id):
+                if let code = state.readFailure { return Reply.error(code) }
                 return state.secrets.first { $0.id == id }.map(Reply.detail) ?? Reply.error("permission")
             case .create: return Reply.error("invalid_request")
             case .update(let edit):
@@ -225,6 +228,47 @@ private final class Vault: Sendable {
         }
     }
 
+    /// The check reads the secret, and the list, the search and the filter must learn from that read.
+    @Test func aCheckedRenameAndMoveReachesTheList() async {
+        let model = await editing()
+        model.projectFilter = Fixture.cafe.id
+        model.edit?.key = "RENAMED"
+        model.edit?.projectID = Fixture.infra.id
+        vault.fail(.lostAfter)
+        await model.saveEdit()
+        await model.checkUnconfirmedEdit()
+        #expect(model.sheet == nil)
+        #expect(model.store.phase.catalog?.secret(Fixture.stripe.id)?.key == "RENAMED")
+        #expect(model.projectFilter == nil)
+        model.askToDelete(Fixture.stripe.id)
+        #expect(model.deleteTarget?.key == "RENAMED")
+    }
+
+    @Test func aCheckWithoutANetworkSaysSoAndStaysUnknown() async {
+        let model = await editing()
+        model.edit?.note = "mine"
+        vault.fail(.lostAfter)
+        await model.saveEdit()
+        vault.failReads("network")
+        await model.checkUnconfirmedEdit()
+        #expect(model.edit?.isUnconfirmed == true)
+        #expect(model.edit?.checkFailure == .network)
+        vault.failReads(nil)
+        await model.checkUnconfirmedEdit()
+        #expect(model.sheet == nil)
+        #expect(vault.writes == 1)
+    }
+
+    @Test func editingARowWhoseReadFailedReadsItAgain() async {
+        vault.failReads("network")
+        let model = await openModel()
+        #expect(model.detail == .failed(Fixture.stripe.id, .network))
+        vault.failReads(nil)
+        model.beginEdit(Fixture.stripe.id)
+        while model.sheet == nil { await Task.yield() }
+        #expect(model.sheet == .edit)
+    }
+
     // MARK: Leave and return
 
     @Test func leavingWhileEditingKeepsOnlyWhatWasTyped() async {
@@ -239,6 +283,41 @@ private final class Vault: Sendable {
         #expect(model.edit?.newValue == "placeholder-half")
         #expect(model.edit?.note == "changed while away")
         #expect(model.edit?.notice == .newerVersion)
+    }
+
+    /// No network right after the unlock. The typed text waits, also when the person looks elsewhere first.
+    @Test func typedTextOutlivesAFailedReadAfterTheReturn() async {
+        let model = await editing()
+        model.edit?.newValue = "placeholder-half"
+        model.enterBackground()
+        model.enterForeground()
+        vault.failReads("network")
+        await model.unlockByItself()
+        await model.loadDetail(Fixture.stripe.id)
+        #expect(model.sheet == nil)
+
+        model.selection = nil
+        await leaveAndReturn(model)
+        model.selection = nil
+        vault.failReads(nil)
+        model.selection = Fixture.stripe.id
+        await model.loadDetail(Fixture.stripe.id)
+        #expect(model.sheet == .edit)
+        #expect(model.edit?.newValue == "placeholder-half")
+    }
+
+    /// The list still had the secret, and the read a moment later did not find it.
+    @Test func typedTextOutlivesASecretThatVanishesDuringTheReturn() async {
+        let model = await editing()
+        model.edit?.newValue = "placeholder-half"
+        model.enterBackground()
+        model.enterForeground()
+        vault.failReads("permission")
+        await model.unlockByItself()
+        await model.loadDetail(Fixture.stripe.id)
+        #expect(model.sheet == .edit)
+        #expect(model.edit?.newValue == "placeholder-half")
+        #expect(model.edit?.notice == .failure(.missing))
     }
 
     @Test func aPatchHoldsNothingThePersonDidNotType() {
@@ -318,6 +397,9 @@ private final class Vault: Sendable {
         #expect(vault.stripe != nil)
         #expect(model.deleteProblem?.failure == .conflict)
         #expect(model.store.phase.catalog?.secret(Fixture.stripe.id)?.key == "RENAMED")
+        guard case .loaded(let shown) = model.detail else { Issue.record("no open secret"); return }
+        #expect(shown.key == "RENAMED", "the open secret kept the old name")
+        #expect(!model.isDeleting)
         await model.delete(SecretSummary(id: Fixture.stripe.id, key: "RENAMED", projectIDs: [Fixture.cafe.id]))
         #expect(vault.stripe == nil)
     }
@@ -352,6 +434,18 @@ private final class Vault: Sendable {
         #expect(model.store.phase.catalog?.secrets.isEmpty == true)
         #expect(model.selection == nil)
         #expect(vault.writes == 1)
+    }
+
+    @Test func aRefreshBringsTheOpenSecretUpToDateMasked() async {
+        let model = await openModel()
+        model.isRevealed = true
+        await model.refresh()
+        #expect(model.isRevealed, "nothing changed, so nothing moves")
+        vault.change(note: "theirs")
+        await model.refresh()
+        guard case .loaded(let shown) = model.detail else { Issue.record("no open secret"); return }
+        #expect(shown.note == "theirs")
+        #expect(!model.isRevealed)
     }
 
     // MARK: Wire

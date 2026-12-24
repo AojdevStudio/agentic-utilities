@@ -296,6 +296,29 @@ import XCTest
         XCTAssertEqual(element("detail-note").label, "note from someone else")
     }
 
+    /// The reply of a rename is lost. The form waits, a check finds the save, and the list has the new name.
+    func testALostReplyIsCheckedAndNotSentAgain() {
+        launch("lostWriteReply")
+        unlock()
+        row("SAMPLE_URL").tap()
+        tapWhenEnabled(app.buttons["edit-button"])
+        let key = app.textFields["edit-key"]
+        XCTAssertTrue(key.waitForExistence(timeout: patience))
+        key.tap()
+        key.typeText("_NEW")
+        app.buttons["edit-save"].tap()
+        let check = app.buttons["edit-check"]
+        XCTAssertTrue(check.waitForExistence(timeout: patience))
+        XCTAssertFalse(key.isEnabled, "the form can drift from what was sent")
+        XCTAssertFalse(app.buttons["edit-save"].isEnabled)
+        attachScreenshot("unconfirmed-edit")
+        check.tap()
+        XCTAssertTrue(element("detail-key").waitForExistence(timeout: patience))
+        XCTAssertTrue(check.waitForNonExistence(timeout: patience))
+        backToTheList()
+        XCTAssertTrue(rows().matching(NSPredicate(format: "label CONTAINS '_NEW'")).firstMatch.waitForExistence(timeout: patience))
+    }
+
     /// A read-only token cannot change or delete. Hush says why, and nothing is lost.
     func testAReadOnlyTokenSaysWhy() {
         launch("readOnly")

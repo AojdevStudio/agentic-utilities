@@ -60,7 +60,8 @@ fn an_edit_can_replace_the_value_and_clear_the_project() {
     let mut request = update_request();
     request["value"] = json!("line one\nline two\n");
     request["note"] = json!("");
-    request["projectID"] = Value::Null;
+    // Swift leaves the field out for "no project".
+    request.as_object_mut().unwrap().remove("projectID");
     let data = cloud.call(request)["data"].clone();
     assert_eq!(data["value"], "line one\nline two\n");
     assert_eq!(data["note"], "");
@@ -146,6 +147,8 @@ fn an_uncertain_write_is_unknown_and_never_retried() {
     for answer in [
         ResponseTemplate::new(500),
         ResponseTemplate::new(502),
+        ResponseTemplate::new(408),
+        ResponseTemplate::new(499),
         found().set_delay(Duration::from_secs(2)),
         ResponseTemplate::new(200).set_body_json(json!({"object": "list"})),
     ] {

@@ -36,7 +36,7 @@ struct VaultView: View {
                 }
             }
         }
-        .sheet(item: $model.sheet) { sheet in
+        .sheet(item: $model.sheet, onDismiss: model.sheetClosed) { sheet in
             Group {
                 switch sheet {
                 case .create: CreateSecretView(model: model, catalog: catalog)

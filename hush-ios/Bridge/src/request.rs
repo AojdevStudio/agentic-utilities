@@ -37,7 +37,7 @@ pub struct SecretEdit {
     #[serde(default)]
     pub value: Option<Zeroizing<String>>,
     pub note: Zeroizing<String>,
-    #[serde(rename = "projectID")]
+    #[serde(rename = "projectID", default)]
     pub project_id: Option<Uuid>,
 }
 
@@ -47,7 +47,7 @@ pub struct SecretEdit {
 pub struct DeleteTarget {
     pub id: Uuid,
     pub key: String,
-    #[serde(rename = "projectID")]
+    #[serde(rename = "projectID", default)]
     pub project_id: Option<Uuid>,
 }
 

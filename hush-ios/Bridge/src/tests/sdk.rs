@@ -161,6 +161,8 @@ fn uncertain_create_is_unknown_and_never_retried() {
     for response in [
         ResponseTemplate::new(500),
         ResponseTemplate::new(502),
+        ResponseTemplate::new(408),
+        ResponseTemplate::new(499),
         ResponseTemplate::new(200)
             .set_body_json(secret_body())
             .set_delay(Duration::from_secs(2)),

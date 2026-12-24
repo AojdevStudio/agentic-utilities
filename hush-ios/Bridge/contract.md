@@ -122,8 +122,8 @@ retry middleware.
 Data: the same shape as `read`.
 
 - `value` is optional. Without it the stored value stays. The provider replaces
-  every field on an update, so the bridge reads the value and sends it back. The
-  kept value never crosses the C boundary.
+  every field on an update, so the bridge reads the value and sends it back. Swift
+  does not have to know or send it. The reply holds the full secret, like `read`.
 - `projectID` may be `null` or absent, which leaves the secret without a project.
 - The bridge reads the secret first and compares `revision`. A difference returns
   `conflict` with no write. The server has no conditional write, so a change that
@@ -171,7 +171,7 @@ validator uses.
 | `permission` | The API returned 403 or 404. |
 | `network` | Transport failure, deadline passed, a 5xx status, or another 4xx status. Safe to retry for login, catalog, and read. |
 | `locked` | Any data operation before a successful login. |
-| `unknown_create` | create may or may not have stored the secret: transport failure, deadline passed, a 5xx status, or a failure after the server answered. Never retry automatically. Refresh metadata and let the user decide. |
+| `unknown_create` | create may or may not have stored the secret: transport failure, deadline passed, a 5xx status, 408, 499, or a failure after the server answered. Never retry automatically. Refresh metadata and let the user decide. |
 | `missing` | update or delete: the read before the write returned 403 or 404. The secret is gone, or the token lost access to it. Nothing was written. |
 | `conflict` | update or delete: the secret is not the version, or not the key and project, that the request names. Nothing was written. |
 | `read_only` | update or delete: the read worked and the write was refused. The token may not write to the secret or to the new project. Nothing was written. |

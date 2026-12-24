@@ -16,6 +16,8 @@ struct EditSecretView: View {
     }
 
     private var isReplacingValue: Bool { draft.newValue != nil }
+    /// The check compares the form with Bitwarden, so the form must hold what was sent.
+    private var isFrozen: Bool { model.isSaving || draft.isUnconfirmed }
 
     var body: some View {
         NavigationStack {
@@ -49,7 +51,7 @@ struct EditSecretView: View {
                         .privacySensitive()
                         .accessibilityIdentifier("edit-note")
                 }
-                .disabled(model.isSaving)
+                .disabled(isFrozen)
 
                 Section {
                     valueRows
@@ -60,7 +62,7 @@ struct EditSecretView: View {
                         Text("The value stays as it is.")
                     }
                 }
-                .disabled(model.isSaving)
+                .disabled(isFrozen)
             }
             .hushListBackground()
             .navigationTitle("Edit secret")
@@ -127,8 +129,9 @@ struct EditSecretView: View {
             Button(model.isSaving ? "Checking" : "Check now") { Task { await model.checkUnconfirmedEdit() } }
                 .disabled(model.isSaving)
                 .accessibilityIdentifier("edit-check")
+            if let failure = draft.checkFailure { FailureMessage(failure: failure, context: .vault) }
         case .notSaved:
-            note("The save did not go through.", "Bitwarden still has the old version. Your changes are here, so you can save again.")
+            note("Bitwarden still has the old version.", "Your changes are here. You can save them again.")
         }
     }
 

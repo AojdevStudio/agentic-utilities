@@ -78,7 +78,8 @@ extension SessionPhase {
             guard selection != oldValue else { return }
             isRevealed = false
             copiedSecret = nil
-            if pendingEdit?.id != selection { pendingEdit = nil }
+            // An edit with typed text waits for its secret. A bare request to open the form does not.
+            if let pending = pendingEdit, pending.id != selection, !pending.patch.hasInput { pendingEdit = nil }
             if detail.id != selection {
                 detailGeneration &+= 1
                 detail = .idle
@@ -316,9 +317,32 @@ extension SessionPhase {
                 projectFilter = nil
             }
             if let id = selection, store.phase.catalog?.secret(id) == nil { selection = nil }
+            await reloadOpenSecret()
         } catch {
             if started == epoch { vaultFailure = error }
         }
+    }
+
+    /// The open secret can be older than the list. A newer version comes in masked. A form stays alone.
+    private func reloadOpenSecret() async {
+        guard sheet == nil, case .loaded(let old) = detail else { return }
+        let request = detailGeneration
+        do throws(VaultFailure) {
+            let fetched = try await store.read(old.id)
+            guard request == detailGeneration, selection == old.id, sheet == nil, fetched != old else { return }
+            showDetail(fetched)
+        } catch {
+            guard request == detailGeneration, selection == old.id, error == .missing else { return }
+            detail = .failed(old.id, error)
+        }
+    }
+
+    /// Puts a fetched or written secret on screen, masked.
+    func showDetail(_ fetched: SecretDetail) {
+        detailGeneration &+= 1
+        detail = .loaded(fetched)
+        isRevealed = false
+        copiedSecret = nil
     }
 
     /// Fetches the selected secret on demand. Skips the fetch when it is already on screen.
@@ -336,6 +360,7 @@ extension SessionPhase {
         } catch {
             guard request == detailGeneration, selection == id, !Task.isCancelled else { return }
             detail = .failed(id, error)
+            if error == .missing { openPendingEditOfMissingSecret() }
         }
     }
 
@@ -421,8 +446,6 @@ extension SessionPhase {
             if let filter = projectFilter, written.projectID != filter { projectFilter = nil }
         }
         selection = written.id
-        detailGeneration &+= 1
-        detail = .loaded(written)
-        isRevealed = false
+        showDetail(written)
     }
 }

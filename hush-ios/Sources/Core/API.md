@@ -6,7 +6,7 @@ This is the contract between the Core files and the app views. Everything here l
 
 | File | What it owns |
 |---|---|
-| `Domain.swift` | IDs, `Region`, `VaultIdentity`, `Project`, `SecretSummary`, `Catalog`, `SecretDetail`, `NewSecret`, `CreateAttempt`, `CreateOutcome`, `VaultFailure`, `SessionPhase`. Pure values. |
+| `Domain.swift` | IDs, `Region`, `VaultIdentity`, `Project`, `SecretSummary`, `Catalog`, `SecretDetail`, `NewSecret`, `SecretEdit`, `CreateAttempt`, `CreateOutcome`, `EditOutcome`, `DeleteOutcome`, `VaultFailure`, `SessionPhase`. Pure values. |
 | `BridgeWire.swift` | `BridgeRequest`, the JSON request encoder, and the reply decoder. No C. |
 | `SecretConnection.swift` | The `SecretConnection` protocol. Tests use a fake. |
 | `SDKConnection.swift` | Production `SecretConnection` over the `HushBridge` C module, and `VaultStore.live()`. The only file that imports `HushBridge`. |
@@ -97,7 +97,7 @@ enum SessionPhase: Hashable, Sendable {
 - `connect`: signs in with the token, loads the catalog, asks for device authentication, then saves token and region as one Keychain record. The record is saved only when all four steps pass. Any failure leaves the old saved credential as it was. Callable from `.disconnected` or `.locked` (replace a token). On success the phase is `.unlocked`.
 - `unlock`: reads the saved credential (this shows the device authentication prompt), signs in, and loads the catalog. A cancelled prompt throws `.deviceAuthenticationCancelled` and keeps the credential. A rejected token throws `.invalidToken` and keeps the credential. Offer `forget()` then `connect` to replace it.
 - `refresh`: reloads the catalog. Needs `.unlocked`.
-- `read`: fetches one secret with its value. Nothing is cached.
+- `read`: fetches one secret with its value. No value is cached. The catalog row takes the key and project of the read. Throws `.missing` when the secret is gone or out of reach.
 - `create`: see below.
 - `update`: sends one `SecretEdit`. The bridge refuses a stale revision, so a newer version is never overwritten. A nil value keeps the stored one. Returns `.saved` with the new detail and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Read the secret and compare.
 - `delete`: sends one delete for the ID, key, and project of a `SecretSummary`. Returns `.deleted` and removes the row, `.rejected`, or `.unconfirmed`. Refresh to settle an unconfirmed one.
@@ -160,10 +160,12 @@ Core sends one UTF-8 JSON object per `hush_session_call`:
 |---|---|---|
 | login | `{"op":"login","token":"…"}` | `{"organizationID":"uuid"}` |
 | catalog | `{"op":"catalog"}` | `{"projects":[{"id","name"}],"secrets":[{"id","key","projectIDs":[…]}]}` |
-| read | `{"op":"read","id":"uuid"}` | `{"id","key","value","note","projectID"}` (`projectID` may be null) |
+| read | `{"op":"read","id":"uuid"}` | `{"id","key","value","note","projectID","revision"}` (`projectID` may be null) |
 | create | `{"op":"create","key","value","note","projectID"}` | same as read |
+| update | `{"op":"update","id","revision","key","value"?,"note","projectID"?}` | same as read |
+| delete | `{"op":"delete","id","key","projectID"?}` | `{"id":"uuid"}` |
 
-Replies: `{"ok":true,"data":…}` or `{"ok":false,"error":{"code":"…"}}`. Codes: `invalid_request`, `invalid_token`, `authentication`, `permission`, `network`, `locked`, `unknown_create`, `internal`. This matches `Bridge/contract.md`. For create, only `invalid_request`, `authentication`, `permission`, `locked`, and `network` count as rejected. Every other create failure is unconfirmed.
+Replies: `{"ok":true,"data":…}` or `{"ok":false,"error":{"code":"…"}}`. Codes: `invalid_request`, `invalid_token`, `authentication`, `permission`, `network`, `locked`, `unknown_create`, `missing`, `conflict`, `read_only`, `unknown_write`, `internal`. This matches `Bridge/contract.md`. For create, only `invalid_request`, `authentication`, `permission`, `locked`, and `network` count as rejected. Every other create failure is unconfirmed.
 
 The bridge also rejects with `invalid_request` a key over 500 characters, a value over 25000, a note over 7000, or a note that is only whitespace. `NewSecret` does not check these, so they arrive as `.rejected(.invalidInput)`.
 

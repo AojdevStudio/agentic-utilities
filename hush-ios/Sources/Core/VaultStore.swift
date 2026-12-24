@@ -92,8 +92,18 @@ import Observation
 
     func read(_ id: SecretID) async throws(VaultFailure) -> SecretDetail {
         let (connection, started) = try activeSession()
-        let data: BridgeWire.DetailData = try await call(.read(id), on: connection, started: started)
+        let data: BridgeWire.DetailData
+        do {
+            data = try await call(.read(id), on: connection, started: started)
+        } catch {
+            // The catalog listed this secret, so a refusal means that it is gone or out of reach now.
+            throw error == .permission ? .missing : error
+        }
         guard data.id == id else { throw failure(for: BridgeError.malformed) }
+        // A read is newer than the list. Without this, the list keeps an old name or project.
+        if case .unlocked(let current) = phase, current.secret(id) != data.detail.summary {
+            phase = .unlocked(current.adding(data.detail.summary))
+        }
         return data.detail
     }
 
@@ -139,6 +149,7 @@ import Observation
             let reply = try await connection.send(.update(edit))
             guard started == generation else { return .unconfirmed }
             let detail = try BridgeWire.decode(BridgeWire.DetailData.self, from: reply).detail
+            guard detail.id == edit.id else { throw BridgeError.malformed }
             if case .unlocked(let current) = phase { phase = .unlocked(current.adding(detail.summary)) }
             return .saved(detail)
         } catch {

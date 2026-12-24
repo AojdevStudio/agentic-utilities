@@ -22,6 +22,7 @@ pub(crate) const MAX_PAYLOAD: usize = 1 << 20;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum RequestFrame {
+    Version,
     Catalog {
         project: Option<String>,
     },
@@ -46,6 +47,12 @@ pub(crate) enum RequestFrame {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum ResponseFrame {
+    Version {
+        version: String,
+        activity: (u64, u64),
+        device: u64,
+        inode: u64,
+    },
     Catalog {
         entries: Vec<SecretMeta>,
     },

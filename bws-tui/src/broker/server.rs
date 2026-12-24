@@ -131,11 +131,10 @@ pub(crate) fn socket_has_liveness(socket: &Path) -> Result<Liveness> {
     match probe(socket) {
         Probe::Live => Ok(Liveness::Live),
         Probe::Stale => Ok(Liveness::Stale),
-        Probe::Unclear(error) => bail!(
-            "socket liveness probe could not decide at {} ({}). The socket is left in place. If no daemon is running, remove the socket file and start again",
-            socket.display(),
-            error
-        ),
+        Probe::Unclear(error) => Err(anyhow::Error::new(error).context(format!(
+            "socket liveness probe could not decide at {}. The socket is left in place. If no daemon is running, remove the socket file and start again",
+            socket.display()
+        ))),
     }
 }
 

@@ -91,7 +91,11 @@ hush never fetches secret values in the client. Start the daemon (see docs/adr/0
         stdin: (!no_stdin).then(|| Box::new(std::io::stdin()) as Box<dyn std::io::Read + Send>),
         signals: Some(forward_signals()?),
     };
-    match client.run_with(spec, &mut StdSink, inputs)? {
+    #[cfg(target_os = "macos")]
+    let mut sink = StdSink::watch();
+    #[cfg(not(target_os = "macos"))]
+    let mut sink = StdSink::default();
+    match client.run_with(spec, &mut sink, inputs)? {
         RunOutcome::Exited(code) => std::process::exit(code),
         RunOutcome::Signaled(signal) => {
             // Die the same way the child did, so a parent shell sees the signal.
@@ -105,16 +109,47 @@ hush never fetches secret values in the client. Start the daemon (see docs/adr/0
     }
 }
 
-struct StdSink;
+#[derive(Default)]
+struct StdSink {
+    #[cfg(target_os = "macos")]
+    waiting: Option<std::sync::mpsc::Sender<()>>,
+}
+
+#[cfg(target_os = "macos")]
+impl StdSink {
+    // The child may be asleep inside getcwd, before it can report an error.
+    // A quiet command can be legitimate. Give guidance without killing it.
+    fn watch() -> Self {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            if matches!(
+                rx.recv_timeout(std::time::Duration::from_secs(8)),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            ) {
+                let _ = writeln!(
+                    std::io::stderr().lock(),
+                    "hush: no output yet. If blocked, check the Mac for a Files and Folders prompt \
+                     for the program or Hush (Removable Volumes or Documents). Check Local Network \
+                     for LAN access. Ctrl-C cancels the run."
+                );
+            }
+        });
+        Self { waiting: Some(tx) }
+    }
+}
 
 impl OutputSink for StdSink {
     fn stdout(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        #[cfg(target_os = "macos")]
+        self.waiting.take();
         let mut out = std::io::stdout().lock();
         out.write_all(bytes)?;
         out.flush()
     }
 
     fn stderr(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        #[cfg(target_os = "macos")]
+        self.waiting.take();
         let mut err = std::io::stderr().lock();
         err.write_all(bytes)?;
         err.flush()

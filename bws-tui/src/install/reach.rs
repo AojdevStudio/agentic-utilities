@@ -56,7 +56,7 @@ pub(crate) fn probe(socket: &Path) -> Fact<Reach> {
 }
 
 /// Nonblocking connect, so a backed-up listener cannot stall status.
-fn connect(socket: &Path) -> io::Result<UnixStream> {
+pub(super) fn connect(socket: &Path) -> io::Result<UnixStream> {
     // SAFETY: socket returns a fresh descriptor or -1. The address is built
     // from a zeroed struct and length-checked path bytes.
     unsafe {

@@ -176,6 +176,7 @@ pub(crate) enum Refusal {
     Descriptors {
         problem: DescriptorProblem,
     },
+    #[serde(rename = "approval_cancelled", alias = "cancelled")]
     Cancelled,
     InvalidValue {
         reason: String,
@@ -234,5 +235,20 @@ Check `hush list` before trying again"
             Self::AuditFailed => write!(f, "the daemon audit log failed, so nothing ran"),
             Self::TerminalFailed => write!(f, "the terminal stopped responding"),
         }
+    }
+}
+
+#[test]
+fn cancellation_writes_the_published_wire_name_and_reads_both_spellings() {
+    let published = r#"{"refusal":"approval_cancelled"}"#;
+    assert_eq!(
+        serde_json::to_string(&Refusal::Cancelled).unwrap(),
+        published
+    );
+    for message in [published, r#"{"refusal":"cancelled"}"#] {
+        assert_eq!(
+            serde_json::from_str::<Refusal>(message).unwrap(),
+            Refusal::Cancelled
+        );
     }
 }

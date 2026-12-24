@@ -51,7 +51,7 @@ const STAGES: [&str; 8] = [
     "execve",
 ];
 
-pub(crate) fn spawn(plan: &ChildPlan) -> Result<SpawnedChild> {
+pub(crate) fn spawn(plan: &ChildPlan, share_permissions: bool) -> Result<SpawnedChild> {
     if plan.delivery_fds > MAX_DELIVERY_FDS {
         bail!("at most {MAX_DELIVERY_FDS} --fd bindings per run");
     }
@@ -93,7 +93,7 @@ pub(crate) fn spawn(plan: &ChildPlan) -> Result<SpawnedChild> {
                 .collect()
         })
         .unwrap_or_default();
-    let exec = Exec::new()?;
+    let exec = Exec::new(share_permissions)?;
     let raw = RawChild {
         exec: &exec,
         programs: &programs,

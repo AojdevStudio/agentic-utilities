@@ -37,6 +37,7 @@ impl Default for RunConfig {
 
 /// Every value buffer here zeroes on drop.
 pub(crate) struct PreparedRun {
+    pub share_permissions: bool,
     pub plan: ChildPlan,
     pub fd_values: Vec<Zeroizing<Vec<u8>>>,
     pub mask_values: Vec<Zeroizing<Vec<u8>>>,
@@ -136,6 +137,7 @@ pub(crate) fn prepare_run(
         argv.push(CString::new(arg.0.clone()).context("argument holds a NUL byte")?);
     }
     Ok(PreparedRun {
+        share_permissions: config.policy.macos_share_permissions,
         plan: ChildPlan {
             programs,
             argv,

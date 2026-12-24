@@ -145,6 +145,9 @@ nonisolated final class FakeCredentialStore: CredentialStore {
     /// Each load shows one device prompt.
     var loads: Int { state.withLock { $0.loads } }
 
+    /// The next device prompt succeeds.
+    func allowLoads() { state.withLock { $0.loadFailure = nil } }
+
     func hasCredential() async -> Bool { saved != nil }
 
     func load() async throws(VaultFailure) -> Credential {

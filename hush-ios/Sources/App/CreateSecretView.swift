@@ -78,8 +78,15 @@ struct CreateSecretView: View {
                         .accessibilityIdentifier("draft-save")
                 }
             }
-            .onAppear { focus = model.draft.projectID == nil ? nil : .key }
+            .onAppear { focus = firstEmptyField }
         }
+    }
+
+    /// A form that comes back after a lock can have fields filled. The project comes before any typing.
+    private var firstEmptyField: Field? {
+        if model.draft.projectID == nil { return nil }
+        if model.draft.key.isEmpty { return .key }
+        return model.draft.value.isEmpty ? .value : nil
     }
 
     @ViewBuilder

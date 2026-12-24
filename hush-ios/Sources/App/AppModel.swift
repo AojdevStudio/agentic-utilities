@@ -25,7 +25,8 @@ enum DetailState: Equatable {
     }
 }
 
-/// The add form. Value and note live only in memory and are cleared on lock and background.
+/// The add form. It lives only in memory and is cleared on lock. The background lock keeps it aside
+/// in `Unfinished`.
 struct Draft: Equatable {
     var key = ""
     var value = ""
@@ -33,6 +34,14 @@ struct Draft: Equatable {
     var projectID: ProjectID?
     var invalid: NewSecret.Invalid?
     var failure: VaultFailure?
+}
+
+/// What the person was in the middle of when the app went to the background. The next unlock puts it
+/// back. It lives only in memory, and no view can read it. It never holds a value from the vault.
+private struct Unfinished {
+    /// Set when the add form was open.
+    var draft: Draft?
+    var selection: SecretID?
 }
 
 enum Sheet: String, Identifiable {
@@ -88,6 +97,7 @@ extension SessionPhase {
     @ObservationIgnored private var isActive = false
     /// The prompt may show by itself once per visit, so a cancelled prompt cannot loop.
     @ObservationIgnored private var canPromptByItself = true
+    @ObservationIgnored private var unfinished: Unfinished?
     /// Bumped whenever the vault view is cleared. Every async call compares against it.
     @ObservationIgnored private var epoch: UInt64 = 0
     /// Bumped for each detail request, so read A finishing after read B is dropped.
@@ -131,6 +141,8 @@ extension SessionPhase {
         let started = epoch
         isConnecting = true
         connectFailure = nil
+        // A new token can open another vault. The unfinished add belongs to the old one.
+        unfinished = nil
         defer { if started == epoch { isConnecting = false } }
         do throws(VaultFailure) {
             try await store.connect(token: token, region: region)
@@ -152,6 +164,7 @@ extension SessionPhase {
         forgetFailure = nil
         do throws(VaultFailure) {
             try await store.unlock()
+            resumeUnfinished()
         } catch {
             if started == epoch { unlockFailure = error }
         }
@@ -184,21 +197,48 @@ extension SessionPhase {
     /// Locks now. Drops the detail, the draft, sheets, and our clipboard value.
     func lock() {
         canPromptByItself = false
+        unfinished = nil
         store.lock()
         clearVault()
     }
 
     /// Scene went to the background. Release the copied value to its system expiry, so another app
-    /// can paste it. Then lock and clear every secret on screen.
+    /// can paste it. Then lock and clear every secret on screen. Unfinished input waits for the unlock.
     func enterBackground() {
         clipboard.release()
+        let waiting = currentWork ?? unfinished
+        // The connect screen shows nothing from a vault, so a half-typed token can stay in its field.
+        let isTypingToken = route == .connect && !isConnecting
         lock()
+        unfinished = waiting
         isActive = false
         canPromptByItself = true
-        tokenDraft = ""
+        if !isTypingToken {
+            tokenDraft = ""
+            isReplacingToken = false
+        }
         isConnecting = false
-        isReplacingToken = false
         connectFailure = nil
+    }
+
+    /// Nil while locked. A save that already left is not unfinished: its result is unknown, and
+    /// `pendingCreate` tracks it.
+    private var currentWork: Unfinished? {
+        guard store.phase.catalog != nil else { return nil }
+        return Unfinished(draft: sheet == .create && !isSaving ? draft : nil, selection: selection)
+    }
+
+    private func resumeUnfinished() {
+        guard let work = unfinished, let catalog = store.phase.catalog else { return }
+        unfinished = nil
+        if let id = work.selection, catalog.secrets.contains(where: { $0.id == id }) { selection = id }
+        guard var draft = work.draft else { return }
+        if let project = draft.projectID, catalog.project(project) == nil {
+            draft.projectID = nil
+            draft.invalid = .unknownProject
+        }
+        self.draft = draft
+        sheet = .create
     }
 
     /// Scene is on its way out, or covered by a system prompt. Do not start a prompt now. It would fail

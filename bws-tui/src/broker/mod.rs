@@ -2,7 +2,6 @@
 //!
 //! No type in this tree that can cross the socket holds a secret value.
 
-pub(crate) mod approve;
 pub(crate) mod audit;
 pub(crate) mod backend;
 mod bws_child;
@@ -26,11 +25,7 @@ pub(crate) mod mask;
 pub(crate) mod material;
 pub(crate) mod meta;
 mod mutate;
-#[cfg(target_os = "macos")]
-mod opendirectory;
 pub(crate) mod operation;
-#[cfg(target_os = "linux")]
-mod pam;
 pub(crate) mod paths;
 pub(crate) mod peercred;
 pub(crate) mod policy;

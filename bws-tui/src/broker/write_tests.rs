@@ -4,7 +4,7 @@
 
 use super::backend::{BwsBackend, VaultBackend};
 use super::client::Client;
-use super::daemon_harness::{human_daemon, FakeAuth, PASSWORD};
+use super::daemon_harness::human_daemon;
 use super::fdpass_tests::pipe;
 use super::human_tests::{key, vault, VALUE};
 use super::meta::{SecretMeta, WriteFailure};
@@ -40,8 +40,7 @@ fn add_bytes(socket: &Path, key: &str, value: &[u8]) -> Result<Outcome, Refusal>
     client.operate(op, &[reader.as_fd()]).unwrap()
 }
 
-fn approved_tty(socket: &Path, ops: Vec<Operation>) -> Vec<Result<Outcome, Refusal>> {
-    let count = ops.len();
+fn on_tty(socket: &Path, ops: Vec<Operation>) -> Vec<Result<Outcome, Refusal>> {
     let steps = ops
         .into_iter()
         .map(|op| Step {
@@ -49,12 +48,7 @@ fn approved_tty(socket: &Path, ops: Vec<Operation>) -> Vec<Result<Outcome, Refus
             fds: vec![Fd::Tty],
         })
         .collect();
-    let mut session = Session::start(socket, steps);
-    for round in 1..=count {
-        session.expect("Password for", round);
-        session.type_keys(&format!("{PASSWORD}\r"));
-    }
-    let done = session.finish();
+    let done = Session::start(socket, steps).finish();
     done.results
         .into_iter()
         .map(|result| result.reply)
@@ -65,7 +59,7 @@ fn approved_tty(socket: &Path, ops: Vec<Operation>) -> Vec<Result<Outcome, Refus
 fn add_refuses_keys_the_provider_would_trim() {
     let dir = tempdir("write-add-key");
     let vault = vault();
-    let (socket, daemon) = human_daemon(&dir, vault.clone(), FakeAuth::panicking(), 6);
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), 6);
     for untrimmed in UNTRIMMED {
         let reply = add_bytes(&socket, untrimmed, b"FAKE-trim-0010");
         assert_eq!(
@@ -85,12 +79,12 @@ fn add_refuses_keys_the_provider_would_trim() {
     assert_eq!(vault.stored("s1").unwrap(), VALUE.as_bytes());
 }
 
-/// A rename the provider would trim is refused before the password prompt.
+/// A rename the provider would trim is refused before any lookup.
 #[test]
 fn rename_refuses_keys_the_provider_would_trim() {
     let dir = tempdir("write-rename-key");
     let vault = vault();
-    let (socket, daemon) = human_daemon(&dir, vault.clone(), FakeAuth::panicking(), 1);
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), 1);
     let rename = |new_key: &str| Step {
         op: Operation::Edit {
             secret: key("TOKEN"),
@@ -103,7 +97,6 @@ fn rename_refuses_keys_the_provider_would_trim() {
     let session = Session::start(&socket, vec![rename("OTHER "), rename("\u{a0}OTHER")]);
     let done = session.finish();
     daemon.join().unwrap();
-    assert!(!done.screen.contains("Password for"), "{}", done.screen);
     let replies: Vec<_> = done
         .results
         .into_iter()
@@ -136,7 +129,7 @@ fn rename_refuses_keys_the_provider_would_trim() {
 fn unicode_at_the_provider_limits_is_kept_exactly() {
     let dir = tempdir("write-unicode");
     let vault = vault();
-    let (socket, daemon) = human_daemon(&dir, vault.clone(), FakeAuth::panicking(), 1);
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), 1);
     let (key, note, value) = ("ü".repeat(500), "ö".repeat(7000), "é".repeat(25_000));
     let (reader, mut writer) = pipe();
     let feeder = std::thread::spawn(move || writer.write_all(value.as_bytes()));
@@ -175,14 +168,14 @@ fn a_kept_value_over_the_provider_limit_is_refused_before_writing() {
     };
     let stored = ("s9".to_string(), (meta, "v".repeat(25_001)));
     let vault = Arc::new(FakeBackend::new(HashMap::from([stored])));
-    let (socket, daemon) = human_daemon(&dir, vault.clone(), FakeAuth::new(), 1);
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), 1);
     let edit = Operation::Edit {
         secret: key("LONG"),
         new_key: None,
         note: Some("rotated".into()),
         value: ValueChange::Keep,
     };
-    let replies = approved_tty(&socket, vec![edit]);
+    let replies = on_tty(&socket, vec![edit]);
     daemon.join().unwrap();
     assert!(
         matches!(replies[..], [Err(Refusal::InvalidValue { .. })]),
@@ -199,11 +192,11 @@ fn a_delete_whose_reply_is_lost_is_reported_uncertain() {
             .unwrap_or_else(|_| unreachable!())
             .with_lost_delete_reply(),
     );
-    let (socket, daemon) = human_daemon(&dir, vault.clone(), FakeAuth::new(), 1);
+    let (socket, daemon) = human_daemon(&dir, vault.clone(), 1);
     let delete = Operation::Delete {
         secret: key("TOKEN"),
     };
-    let replies = approved_tty(&socket, vec![delete]);
+    let replies = on_tty(&socket, vec![delete]);
     daemon.join().unwrap();
     assert_eq!(
         replies,

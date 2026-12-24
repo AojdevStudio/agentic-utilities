@@ -40,7 +40,7 @@ The official `bws` CLI already has the authentication and API access. What it do
 | --- | --- |
 | Navigate the web vault to add one value | `hush` → Add → project → key → hidden value prompt |
 | Remember which project contains a key | Search every accessible project as you type |
-| Print values into terminal scrollback | Reveal on its own screen after password approval, then clear it |
+| Print values into terminal scrollback | Reveal on its own screen, then clear it |
 | Repeat browser steps for edits | Edit key or note in place, and replace the value only when you choose to |
 | Write one-off shell wrappers for CI | `hush run` starts the command with secrets it never shows you |
 
@@ -49,7 +49,7 @@ The official `bws` CLI already has the authentication and API access. What it do
 - **Type to find.** Fuzzy filtering is always live, and arrows always move.
 - **Enter means actions, never exit.** Copy, Reveal, Edit, Delete, or Cancel appear as plain English.
 - **Values stay out of the client.** The `hush` you run holds names only. A root broker daemon holds the token and every value.
-- **Your password guards disclosure.** Reveal, copy, edit, and delete ask for your account password on your terminal. Adding a new secret does not.
+- **No password prompts.** The Bitwarden machine-account token is the only credential. Once it is installed, reveal, copy, edit, and delete just work.
 - **Projects never drift.** The project menu comes live from the vault every time.
 
 ## Quick start
@@ -63,8 +63,7 @@ The official `bws` CLI already has the authentication and API access. What it do
    ```
 
 2. Stage the binary in a root-owned path and run `sudo /usr/local/bin/hush install`. It sets up the root service, the `hushrun` account, and the token. See [docs/install.md](docs/install.md) for the prerequisites, the token, and what it creates. `hush status` shows what is installed, with no root and no daemon.
-3. On Linux, password approval uses the PAM service `hush`, which install writes from the distro stack. Without `/etc/pam.d/hush`, reveal, copy, edit, and delete are refused before any prompt. On macOS, approval uses OpenDirectory and needs no setup.
-4. Run `hush`.
+3. Run `hush`.
 
 Without a reachable daemon, every command except `hush --help`, `hush install`, and `hush status` fails with an error that names the socket it tried.
 
@@ -81,11 +80,11 @@ Esc                 Back out one level
 
 Inside the action menu, arrows + Enter are enough. Optional shortcuts are `c` (copy), `r` (reveal), `e` (edit), and `d` (delete). Delete always asks for confirmation first.
 
-Copy, reveal, edit, and delete hand the terminal to the daemon. It shows what you are approving, asks for your account password with echo off, and then acts. Ctrl-C at the prompt cancels. The TUI redraws when the daemon is done.
+Copy, reveal, edit, and delete hand the terminal to the daemon, which acts at once. The TUI redraws when the daemon is done.
 
 - **Reveal** shows the value on its own screen until you press Enter, then clears that screen. Control characters in a stored value are shown as escapes, so a value cannot drive your terminal.
 - **Copy** sends the value to your terminal's clipboard with OSC 52. The terminal cannot report whether the copy arrived, and `hush` never clears it. Clear it yourself when you are done. Under tmux, enable `set-clipboard on`. Copies are limited to 128 KiB.
-- **Edit** keeps the stored value by default. Move to the value field and press Space to replace it. The daemon prompts for the new value after approval.
+- **Edit** keeps the stored value by default. Move to the value field and press Space to replace it. The daemon then prompts for the new value with echo off, and Ctrl-C cancels.
 
 ### Add a secret
 
@@ -97,7 +96,7 @@ hush
   → type the value at the daemon's hidden prompt
 ```
 
-Add needs no password. It refuses a key that already exists in that project. Replacing a value is an edit, and edits need approval.
+Add refuses a key that already exists in that project. To replace a value, edit the secret.
 
 ## Scripts and CI
 
@@ -111,7 +110,7 @@ hush edit --key DB_PASSWORD --note "rotated"
 hush delete --key OLD_SECRET --yes
 ```
 
-Project names and UUIDs both work. Without `--project`, reveal, edit, and delete search all accessible projects and require an unambiguous key. Values never go on the command line. Reveal, edit, and delete need an interactive terminal for approval, and `hush reveal` refuses to run when stdout is redirected.
+Project names and UUIDs both work. Without `--project`, reveal, edit, and delete search all accessible projects and require an unambiguous key. Values never go on the command line. Reveal, edit, and delete need an interactive terminal, and `hush reveal` refuses to run when stdout is redirected.
 
 ### Multiline values
 
@@ -144,8 +143,8 @@ hush run --fd DB_PASSWORD -- ./migrate.sh
 
 - **No client path to a value.** `hush get` and `hush sync` are gone. No command prints a value to stdout, and the client never reads the vault itself.
 - **Injection over printing.** `run` is the way to use secrets, and `exec --key` stays an alias of `run --secret` on the same code path. Two bindings targeting the same env name refuse to run. `KEY=ENVNAME` remaps keys that are not valid env var names.
-- **Disclosure needs a human.** Reveal and copy need the account password typed on the requesting process's own foreground terminal. An agent without the password cannot approve them.
-- **Audit trail.** The daemon writes a names-only line for every catalog read, run, and human request to its own root-owned log. A human line is written before approval and before any write, so it records an attempt, not a completed operation.
+- **Disclosure needs a terminal, not a person.** Reveal and copy write only to the requesting process's own foreground terminal, so a value never lands in a pipe or a log by accident. An agent that opens a terminal of its own can still reveal, copy, edit, or delete any secret.
+- **Audit trail.** The daemon writes a names-only line for every catalog read, run, and human request to its own root-owned log. A human line is written before any disclosure or write, so it records an attempt, not a completed operation.
 
 ## How it works
 
@@ -169,7 +168,7 @@ The client sends names and passes its terminal or stdin to the daemon as open fi
 
 - **One custodian:** only the daemon holds the token and values. The daemon reads the caller's uid and pid from the kernel, never from the client.
 - **Terminal checks:** a passed terminal must be read-write, owned by the caller, the caller's controlling terminal, and the caller's foreground terminal. The daemon checks again just before it discloses anything.
-- **Fresh approval:** every reveal, copy, edit, and delete asks for the password again. Nothing is cached.
+- **Every local account is trusted:** `hush` asks for no password, so any program that can reach the daemon can disclose or change any secret the token can. Install it only on a machine where you trust every account and everything that runs there.
 - **No values in lists, frames, or logs:** search rows hold key and project only. Errors name the operation, never a value.
 - **No values in argv:** `bws` takes write values as arguments, which other local users can read, so the daemon creates secrets and replaces values through the Bitwarden SDK instead.
 - **No silent overwrite:** add refuses an existing key. The daemon holds one lock across its duplicate check and the write. A writer outside this daemon, such as the web vault, can still create the same key at the same moment, and `hush` cannot see or undo that. Bitwarden trims keys, so a key with leading or trailing whitespace is refused instead of being saved under another name. A key over 500 characters, a note over 7000 characters or made only of whitespace, and a value over 25000 characters or 64 KiB are refused before any lookup or write.

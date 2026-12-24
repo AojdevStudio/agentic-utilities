@@ -1,5 +1,5 @@
 //! Typed human operations on the private wire. No variant can hold a secret
-//! value or a password. Values enter the daemon through a passed descriptor.
+//! value. Values enter the daemon through a passed descriptor.
 
 use super::meta::SecretMeta;
 use serde::{Deserialize, Serialize};
@@ -176,11 +176,7 @@ pub(crate) enum Refusal {
     Descriptors {
         problem: DescriptorProblem,
     },
-    ApprovalDenied,
-    ApprovalCancelled,
-    ApprovalUnavailable {
-        reason: String,
-    },
+    Cancelled,
     InvalidValue {
         reason: String,
     },
@@ -220,9 +216,7 @@ impl fmt::Display for Refusal {
                 "'{key}' already exists in that project ({id}). Use hush edit to replace its value"
             ),
             Self::Descriptors { problem } => write!(f, "refused terminal or input: {problem:?}"),
-            Self::ApprovalDenied => write!(f, "approval denied"),
-            Self::ApprovalCancelled => write!(f, "approval cancelled"),
-            Self::ApprovalUnavailable { reason } => write!(f, "approval unavailable: {reason}"),
+            Self::Cancelled => write!(f, "cancelled"),
             Self::InvalidValue { reason } => write!(f, "invalid value: {reason}"),
             Self::InvalidKey { key } => write!(
                 f,

@@ -58,7 +58,7 @@ pub(super) fn draw_add_key(f: &mut ratatui::Frame, area: Rect, app: &App) {
 
 pub(super) fn draw_edit(f: &mut ratatui::Frame, area: Rect, app: &App) {
     let value = if app.replace_value {
-        "replace (prompted after approval)"
+        "replace (prompted next)"
     } else {
         "keep current value"
     };

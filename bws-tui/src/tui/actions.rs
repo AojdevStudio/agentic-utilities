@@ -12,7 +12,7 @@ pub(super) fn edit_action(app: &mut App) {
     }
 }
 
-/// Copy and reveal hand the terminal to the daemon for approval and disclosure.
+/// Copy and reveal hand the terminal to the daemon, which writes the value there.
 pub(super) fn run_action(term: &mut Term, app: &mut App, action: Action) {
     match action {
         Action::Copy => disclose(term, app, |secret| Operation::Copy { secret }),

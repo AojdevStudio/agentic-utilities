@@ -26,7 +26,7 @@ pub(crate) enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Show a secret on this terminal after password approval. Never prints to stdout.
+    /// Show a secret on this terminal. Never prints to stdout.
     Reveal {
         #[arg(long)]
         key: String,
@@ -65,7 +65,7 @@ pub(crate) enum Cmd {
         #[arg(last = true, required = true)]
         cmd: Vec<String>,
     },
-    /// Edit a secret's key or note, or replace its value. Needs password approval.
+    /// Edit a secret's key or note, or replace its value.
     Edit {
         #[arg(long)]
         key: String,
@@ -79,7 +79,7 @@ pub(crate) enum Cmd {
         #[arg(long)]
         note: Option<String>,
     },
-    /// Permanently delete a secret. Requires --yes and password approval.
+    /// Permanently delete a secret. Requires --yes.
     Delete {
         #[arg(long)]
         key: String,

@@ -1,6 +1,14 @@
 # 0002. Hush broker: agents use secrets without seeing them
 
-Status: accepted (2026-10-13). Built as four stacked PRs.
+Status: accepted (2026-10-13). Built as four stacked PRs. Amended 2026-12-24: no password approval.
+
+## Amendment, 2026-12-24: no password approval
+
+Reveal, copy, edit, and delete ask for no password. The Bitwarden machine-account token is the only credential, as it was before the broker. The owner decided this: "I don't want to have to enter my password in the terminal to see my secrets. I'm the author of this app i accept the risks."
+
+- **What stays:** the daemon is still the only holder of the token. A value goes only to the caller's own foreground terminal. The audit line, the no-overwrite rule for add, and masking in `run` do not change.
+- **Accepted risk:** any local process that opens a terminal can disclose or change any secret the token can reach. The goal below, that an agent never sees a value, now holds for `run` and not for reveal or copy.
+- This replaces every statement about approval in the rest of this record.
 
 ## Problem
 
@@ -53,7 +61,7 @@ CLI usage:
 hush list [--json]                                   # metadata only
 hush run --secret CLOUDFLARE_API_TOKEN -- wrangler deploy
 hush run --secret "<KEY_NAME>=<ENV_NAME>" --fd <OTHER_KEY> -- ./deploy.sh
-hush reveal --key CLOUDFLARE_API_TOKEN               # human only, real TTY, approval
+hush reveal --key CLOUDFLARE_API_TOKEN               # real TTY only
 ```
 
 `hush get` is removed. `hush exec` stays one release as an alias of `hush run` with the same code path.
@@ -95,11 +103,9 @@ struct RunSpec { bindings: Vec<Binding>, program: OsString, args: Vec<OsString>,
 
 ### Human reveal
 
-`hush reveal` requires a real terminal. The client passes its TTY fd to the daemon over the socket (`SCM_RIGHTS`). The daemon asks the human to approve on that TTY, then writes the value straight to it. The value never crosses the socket as a frame and never reaches the client's stdout. A pipe such as `hush reveal ... | cat` is refused.
+`hush reveal` requires a real terminal. The client passes its TTY fd to the daemon over the socket (`SCM_RIGHTS`). The daemon writes the value straight to that TTY. The value never crosses the socket as a frame and never reaches the client's stdout. A pipe such as `hush reveal ... | cat` is refused.
 
-Approval checks the account password of the socket's peer uid: PAM on Linux, OpenDirectory on macOS. Agents do not know the password. Touch ID can replace this later. Edit, delete, and TUI copy go through the same approval.
-
-Add policy (decided 2026-10-14): daemon-backed add does not require password approval. Add must fail if the key already exists in the resolved project. Overwriting a value counts as an edit, and an edit needs approval.
+Add policy (decided 2026-10-14): add must fail if the key already exists in the resolved project. Overwriting a value counts as an edit.
 
 ### Ownership
 

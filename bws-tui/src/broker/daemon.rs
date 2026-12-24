@@ -3,6 +3,7 @@
 use super::audit::{AuditLog, FileAuditLog};
 use super::backend::{BwsBackend, VaultBackend};
 use super::human::{serve_human, HumanConfig, HumanRequest};
+use super::lifecycle::Admission;
 use super::operation::{DescriptorProblem, Refusal};
 use super::paths::{default_token_path, resolve_trusted_bws};
 use super::peercred::read_peer_credentials;
@@ -107,8 +108,19 @@ pub(crate) fn serve_connection_with(
             None
         } else {
             match super::lifecycle::admit() {
-                Ok(guard) => guard,
-                Err(_) => {
+                Ok(Admission::Admitted(guard)) => guard,
+                Err(error) => {
+                    write_frame(
+                        &mut stream,
+                        &Frame::Response(ResponseFrame::Error {
+                            code: "internal".into(),
+                            message: "the hush daemon cannot check its activity lock. See its log"
+                                .into(),
+                        }),
+                    )?;
+                    return Err(error);
+                }
+                Ok(Admission::Paused) => {
                     write_frame(
                         &mut stream,
                         &Frame::Response(ResponseFrame::Error {

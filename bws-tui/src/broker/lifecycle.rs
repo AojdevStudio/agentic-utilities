@@ -3,7 +3,7 @@
 //! see that nothing runs and keep new work out while the daemon still answers.
 use super::{protocol::ResponseFrame, server};
 use anyhow::{ensure, Context, Result};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{Read, Seek, Write};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::UnixListener;
@@ -44,13 +44,27 @@ fn guard_file(path: &Path, create: bool) -> Result<File> {
     Ok(file)
 }
 
-pub(crate) fn admit() -> Result<Option<File>> {
-    let Some(path) = ACTIVITY.get() else {
-        return Ok(None);
-    }; // in-process tests
-    let file = guard_file(path, false)?;
-    file.try_lock_shared()?;
-    Ok(Some(file))
+pub(crate) enum Admission {
+    /// Keep the guard until the operation ends.
+    Admitted(Option<File>),
+    /// Someone holds the lock alone, as an update does.
+    Paused,
+}
+
+pub(crate) fn admit() -> Result<Admission> {
+    match ACTIVITY.get() {
+        Some(path) => admit_at(path),
+        None => Ok(Admission::Admitted(None)), // in-process tests
+    }
+}
+
+fn admit_at(path: &Path) -> Result<Admission> {
+    let file = guard_file(path, false).context("activity lock")?;
+    match file.try_lock_shared() {
+        Ok(()) => Ok(Admission::Admitted(Some(file))),
+        Err(TryLockError::WouldBlock) => Ok(Admission::Paused),
+        Err(TryLockError::Error(error)) => Err(error).context("activity lock"),
+    }
 }
 
 pub(crate) fn start(socket: &Path, audit: &Path) -> Result<(UnixListener, File)> {
@@ -126,6 +140,21 @@ mod tests {
         assert!(!socket.exists());
         drop(lease);
         drop(bind(&socket).unwrap());
+    }
+
+    #[test]
+    fn only_a_held_lock_means_paused() {
+        let root = PrivateTemp::new("admit");
+        let path = root.path().join("activity");
+        assert!(admit_at(&path).is_err(), "a missing lock is a fault");
+        let holder = guard_file(&path, true).unwrap();
+        holder.try_lock().unwrap();
+        assert!(matches!(admit_at(&path).unwrap(), Admission::Paused));
+        drop(holder);
+        let Admission::Admitted(Some(_run)) = admit_at(&path).unwrap() else {
+            panic!("a free lock must admit");
+        };
+        assert!(guard_file(&path, false).unwrap().try_lock().is_err());
     }
 
     #[test]

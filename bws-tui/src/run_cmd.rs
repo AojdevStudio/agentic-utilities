@@ -78,10 +78,6 @@ pub(crate) fn run_flags(
 /// Run through the daemon and exit with the child's status. Never returns on success.
 /// With `no_stdin`, the caller's stdin is never read and the child sees end of input.
 pub(crate) fn run(bindings: Vec<Binding>, cmd: Vec<OsString>, no_stdin: bool) -> Result<()> {
-    #[cfg(target_os = "macos")]
-    let mut sink = StdSink::watch();
-    #[cfg(not(target_os = "macos"))]
-    let mut sink = StdSink::default();
     let spec = build_spec(bindings, cmd)?;
     let mut client = match Client::try_connect()? {
         ConnectOutcome::Connected(client) => client,
@@ -95,6 +91,10 @@ hush never fetches secret values in the client. Start the daemon (see docs/adr/0
         stdin: (!no_stdin).then(|| Box::new(std::io::stdin()) as Box<dyn std::io::Read + Send>),
         signals: Some(forward_signals()?),
     };
+    #[cfg(target_os = "macos")]
+    let mut sink = StdSink::watch();
+    #[cfg(not(target_os = "macos"))]
+    let mut sink = StdSink::default();
     match client.run_with(spec, &mut sink, inputs)? {
         RunOutcome::Exited(code) => std::process::exit(code),
         RunOutcome::Signaled(signal) => {
@@ -113,8 +113,6 @@ hush never fetches secret values in the client. Start the daemon (see docs/adr/0
 struct StdSink {
     #[cfg(target_os = "macos")]
     waiting: Option<std::sync::mpsc::Sender<()>>,
-    #[cfg(target_os = "macos")]
-    warned: bool,
 }
 
 #[cfg(target_os = "macos")]
@@ -128,13 +126,15 @@ impl StdSink {
                 rx.recv_timeout(std::time::Duration::from_secs(8)),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout)
             ) {
-                let _=writeln!(std::io::stderr().lock(),"hush: no output yet. If blocked, check the Mac for a Files and Folders prompt for the program or Hush (Removable Volumes or Documents). Check Local Network for LAN access. Ctrl-C cancels the run.");
+                let _ = writeln!(
+                    std::io::stderr().lock(),
+                    "hush: no output yet. If blocked, check the Mac for a Files and Folders prompt \
+                     for the program or Hush (Removable Volumes or Documents). Check Local Network \
+                     for LAN access. Ctrl-C cancels the run."
+                );
             }
         });
-        Self {
-            waiting: Some(tx),
-            warned: false,
-        }
+        Self { waiting: Some(tx) }
     }
 }
 
@@ -149,18 +149,7 @@ impl OutputSink for StdSink {
 
     fn stderr(&mut self, bytes: &[u8]) -> std::io::Result<()> {
         #[cfg(target_os = "macos")]
-        {
-            self.waiting.take();
-            let text = String::from_utf8_lossy(bytes);
-            if !self.warned
-                && (text.contains("EHOSTUNREACH")
-                    || text.contains("Operation not permitted")
-                    || text.contains("EPERM"))
-            {
-                self.warned = true;
-                let _=writeln!(std::io::stderr().lock(),"hush: check Privacy & Security > Local Network and Files and Folders for the program or Hush.");
-            }
-        }
+        self.waiting.take();
         let mut err = std::io::stderr().lock();
         err.write_all(bytes)?;
         err.flush()

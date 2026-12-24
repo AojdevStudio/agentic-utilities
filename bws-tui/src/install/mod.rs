@@ -65,7 +65,7 @@ use observe::observe;
 use plan::{Plan, Refusal};
 use status::Status;
 
-/// Print the six status facts. Needs no root, no daemon and no token.
+/// Print the versions and the six status facts. Needs no root, no daemon and no token.
 pub(crate) fn status() -> Result<()> {
     let observation = observe(Layout::production()?, &mut NativeHost);
     print!("{}", Status(&observation));

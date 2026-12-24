@@ -62,6 +62,28 @@ import XCTest
         XCTAssertNotEqual(element("detail-value").label, firstValue)
     }
 
+    /// In a regular width window the list and the detail sit side by side in both orientations. The
+    /// list is never hidden and never covers the detail. Portrait on an open iPhone Duo is the
+    /// narrowest full-screen window with regular width.
+    func testListAndDetailShareARegularWidthWindow() throws {
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        launch("saved")
+        app.buttons["unlock-button"].tap()
+        let placeholder = app.staticTexts["No secret selected"]
+        guard placeholder.waitForExistence(timeout: 5) else {
+            throw XCTSkip("Compact width shows one column.")
+        }
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            XCUIDevice.shared.orientation = orientation
+            let name = orientation.isPortrait ? "portrait" : "landscape"
+            let row = rows().element(boundBy: 0)
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "the list is hidden in \(name)")
+            attachScreenshot("columns-\(name)")
+            XCTAssertGreaterThanOrEqual(placeholder.frame.minX, row.frame.maxX, "the list covers the detail in \(name)")
+        }
+    }
+
     /// Going to the background locks, and the revealed value is gone when the app returns.
     func testBackgroundLocksAndClearsTheOpenSecret() {
         launch("saved")

@@ -6,7 +6,6 @@ struct VaultView: View {
     @Bindable var model: AppModel
     let catalog: Catalog
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
         Group {
@@ -18,10 +17,11 @@ struct VaultView: View {
                         }
                 }
             } else {
-                NavigationSplitView(columnVisibility: $columns) {
+                NavigationSplitView {
                     ProjectSidebar(model: model, catalog: catalog)
                 } content: {
                     SecretListView(model: model, catalog: catalog, selectsInPlace: true)
+                        .navigationSplitViewColumnWidth(min: 280, ideal: 340)
                 } detail: {
                     NavigationStack {
                         if let id = model.selection {
@@ -30,6 +30,9 @@ struct VaultView: View {
                             ContentUnavailableView("No secret selected", systemImage: "key")
                         }
                     }
+                    // iOS hides the list when both columns do not fit at their minimum widths. These fit
+                    // the narrowest regular width window, portrait on an open iPhone Duo.
+                    .navigationSplitViewColumnWidth(min: 360, ideal: 480)
                 }
             }
         }

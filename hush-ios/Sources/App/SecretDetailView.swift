@@ -79,6 +79,7 @@ private struct DetailFields: View {
                         }
                         .buttonStyle(.borderless)
                         .keyboardShortcut("r", modifiers: [.command, .shift])
+                        .layoutPriority(1)
                         .accessibilityIdentifier("reveal-button")
                         Button {
                             model.copyValue()
@@ -88,6 +89,7 @@ private struct DetailFields: View {
                         .buttonStyle(.borderless)
                         .keyboardShortcut("c", modifiers: [.command, .shift])
                         .padding(.leading, 12)
+                        .layoutPriority(1)
                         .accessibilityIdentifier("copy-button")
                     }
                     .labelStyle(.titleAndIcon)

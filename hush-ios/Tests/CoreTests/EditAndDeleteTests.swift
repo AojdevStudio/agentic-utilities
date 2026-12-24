@@ -299,6 +299,33 @@ private final class Vault: Sendable {
         #expect(model.sheet == .edit)
     }
 
+    /// The person types on in the moment after Save. The form must keep what was sent, or the check of a
+    /// lost reply compares the wrong text.
+    @Test func aKeystrokeAfterSaveDoesNotChangeTheForm() async {
+        let (sent, gate) = (Gate(), Gate())
+        let model = await openModel { request in
+            if case .update = request { await sent.open(); await gate.wait() }
+        }
+        vault.fail(.lostAfter)
+        model.beginEdit(Fixture.stripe.id)
+        model.changeEdit(\.note, to: "sent")
+        async let save: Void = model.saveEdit()
+        await sent.wait()
+        #expect(model.isEditFrozen)
+        model.changeEdit(\.note, to: "sent and more")
+        model.changeEdit(\.newValue, to: "")
+        #expect(model.edit?.note == "sent")
+        #expect(model.edit?.newValue == nil)
+
+        await gate.open()
+        await save
+        model.changeEdit(\.note, to: "later")
+        #expect(model.edit?.note == "sent", "an unconfirmed save is compared with this")
+        await model.checkUnconfirmedEdit()
+        #expect(model.sheet == nil, "the save arrived")
+        #expect(vault.stripe?.note == "sent")
+    }
+
     // MARK: Leave and return
 
     @Test func leavingWhileEditingKeepsOnlyWhatWasTyped() async {

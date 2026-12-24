@@ -392,6 +392,12 @@ extension SessionPhase {
         sheet = .create
     }
 
+    /// Every change from the add form comes through here. A late one is dropped, because the save has left.
+    func changeDraft<Value>(_ path: WritableKeyPath<Draft, Value>, to value: Value) {
+        guard !isSaving else { return }
+        draft[keyPath: path] = value
+    }
+
     func cancelCreate() {
         draft = Draft()
         sheet = nil

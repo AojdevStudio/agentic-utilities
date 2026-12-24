@@ -359,8 +359,30 @@ import XCTest
             note.typeText("a")
             app.buttons["edit-save"].tap()
             XCTAssertTrue(element("failure-message").waitForExistence(timeout: patience), "no answer to save \(round)")
+            // Save comes back on when the answer to this round is in.
+            let isBack = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: app.buttons["edit-save"])
+            XCTAssertEqual(XCTWaiter().wait(for: [isBack], timeout: patience), .completed, "save \(round) did not end")
             XCTAssertEqual(note.value as? String, String(repeating: "a", count: round))
         }
+    }
+
+    func testAddingFromTheNoteFieldKeepsTheAppAnswering() {
+        launch("saved")
+        unlock()
+        app.buttons["add-button"].tap()
+        chooseProject("Example Beta")
+        let key = app.textFields["draft-key"]
+        key.tap()
+        key.typeText("WITH_NOTE")
+        let value = app.secureTextFields["draft-value"]
+        value.tap()
+        value.typeText("placeholder-note")
+        let note = element("draft-note")
+        note.tap()
+        note.typeText("typed last")
+        app.buttons["draft-save"].tap()
+        XCTAssertTrue(element("detail-note").waitForExistence(timeout: patience))
+        XCTAssertEqual(element("detail-note").label, "typed last")
     }
 
     /// Empty save marks the field and keeps the draft. A good save opens the new secret, masked.

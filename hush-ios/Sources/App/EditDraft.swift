@@ -163,6 +163,17 @@ extension AppModel {
         present(detail, patch: .none)
     }
 
+    /// A save that left, or one that is still checked, compares with the form. It must hold what was sent.
+    var isEditFrozen: Bool {
+        isSaving || isCheckingEdit || edit?.isUnconfirmed == true || edit?.heldPatch != nil
+    }
+
+    /// Every change from the form comes through here. A late one is dropped, not kept beside the save.
+    func changeEdit<Value>(_ path: WritableKeyPath<EditDraft, Value>, to value: Value) {
+        guard !isEditFrozen else { return }
+        edit?[keyPath: path] = value
+    }
+
     func cancelEdit() {
         editGeneration &+= 1
         isCheckingEdit = false

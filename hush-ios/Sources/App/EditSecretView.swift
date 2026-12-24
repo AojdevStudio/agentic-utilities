@@ -12,14 +12,11 @@ struct EditSecretView: View {
 
     /// The form closes by clearing the draft. Until the sheet is gone, it reads the last one.
     private func field<Value>(_ path: WritableKeyPath<EditDraft, Value>) -> Binding<Value> {
-        Binding(get: { (model.edit ?? draft)[keyPath: path] }, set: { model.edit?[keyPath: path] = $0 })
+        Binding(get: { (model.edit ?? draft)[keyPath: path] }, set: { model.changeEdit(path, to: $0) })
     }
 
     private var isReplacingValue: Bool { draft.newValue != nil }
-    /// The check compares the form with Bitwarden, so the form must hold what was sent.
-    private var isFrozen: Bool {
-        model.isSaving || model.isCheckingEdit || draft.isUnconfirmed || draft.heldPatch != nil
-    }
+    private var isFrozen: Bool { model.isEditFrozen }
 
     var body: some View {
         NavigationStack {
@@ -95,21 +92,21 @@ struct EditSecretView: View {
                 Text("New value").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
                 ValueEditor(label: "New value", identifier: "edit-value", text: Binding(
                     get: { model.edit?.newValue ?? "" },
-                    set: { text in if model.edit?.newValue != nil { model.edit?.newValue = text } }
+                    set: { text in if model.edit?.newValue != nil { model.changeEdit(\.newValue, to: text) } }
                 ))
                 .focused($focus, equals: .value)
                 .privacySensitive()
             }
             fieldError(for: [.emptyValue])
             Button("Keep the current value") {
-                model.edit?.newValue = nil
-                model.edit?.invalid = nil
+                model.changeEdit(\.newValue, to: nil)
+                model.changeEdit(\.invalid, to: nil)
             }
             .accessibilityIdentifier("edit-keep-value")
         } else {
             Button("Replace value") {
-                model.edit?.newValue = ""
-                focus = .value
+                model.changeEdit(\.newValue, to: "")
+                if !model.isEditFrozen { focus = .value }
             }
             .accessibilityIdentifier("edit-replace-value")
         }

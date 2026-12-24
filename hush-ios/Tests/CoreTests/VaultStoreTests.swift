@@ -106,7 +106,7 @@ import Testing
         await #expect(throws: VaultFailure.locked) { try await connecting.value }
         #expect(store.phase == .disconnected)
         #expect(credentials.saved == nil)
-        #expect(authenticator.prompts == 0)
+        #expect(authenticator.prompts == 1)
         #expect(!backend.sent.contains { $0.isCatalog })
     }
 

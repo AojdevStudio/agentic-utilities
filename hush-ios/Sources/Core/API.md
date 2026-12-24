@@ -55,13 +55,13 @@ struct NewSecret: Sendable {
     init(key: String, value: String, note: String?, projectID: ProjectID?, in catalog: Catalog) throws(NewSecret.Invalid)
     let key: String       // trimmed
     let value: String     // as typed, must not be empty
-    let note: String?     // as typed
+    let note: String?     // trimmed, nil when blank
     let projectID: ProjectID
-    enum Invalid: Error { case emptyKey, emptyValue, missingProject, unknownProject }
+    enum Invalid: Error { case emptyKey, longKey, emptyValue, longValue, longNote, missingProject, unknownProject }
 }
 ```
 
-Errors are checked in this order: key, value, project. Use `Invalid` to mark form fields. `Invalid.isFixed` says whether the person fixed that field since.
+Errors are checked in this order: key, value, note, project. `SecretLimits` holds the lengths that Bitwarden takes. Use `Invalid` to mark form fields. `Invalid.isFixed` says whether the person fixed that field since.
 
 ## Session
 

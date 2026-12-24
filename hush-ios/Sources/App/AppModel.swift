@@ -40,7 +40,7 @@ struct Draft: Equatable {
 
     /// What the last save complained about, until the person fixes that field.
     func openProblem(in catalog: Catalog) -> NewSecret.Invalid? {
-        invalid?.isFixed(key: key, value: value, projectID: projectID, in: catalog) == true ? nil : invalid
+        invalid?.isFixed(key: key, value: value, note: note, projectID: projectID, in: catalog) == true ? nil : invalid
     }
 
     /// Secrets that this add would double. Bitwarden allows it, and then the two rows look the same.

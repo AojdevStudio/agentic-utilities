@@ -41,3 +41,37 @@ struct ValueTextTests {
         #expect(three == (5, 3))
     }
 }
+
+struct SecretLimitsTests {
+    private func problem(key: String = "KEY", value: String = "v", note: String? = nil) -> NewSecret.Invalid? {
+        do throws(NewSecret.Invalid) {
+            _ = try NewSecret(key: key, value: value, note: note, projectID: Fixture.infra.id, in: Fixture.catalog)
+            return nil
+        } catch { return error }
+    }
+
+    /// The same limits as Bridge/contract.md, so the person hears about them before anything is sent.
+    @Test func theLongestTextsPassAndOneMoreIsNamed() {
+        #expect(problem(key: String(repeating: "k", count: 500)) == nil)
+        #expect(problem(key: String(repeating: "k", count: 501)) == .longKey)
+        #expect(problem(value: String(repeating: "v", count: 25_000)) == nil)
+        #expect(problem(value: String(repeating: "v", count: 25_001)) == .longValue)
+        #expect(problem(note: String(repeating: "n", count: 7_000)) == nil)
+        #expect(problem(note: String(repeating: "n", count: 7_001)) == .longNote)
+        // One character on screen can be several scalars, and Bitwarden counts scalars.
+        #expect(problem(key: String(repeating: "e\u{301}", count: 251)) == .longKey)
+    }
+
+    @Test func aBlankNoteIsNoNote() throws {
+        let secret = try NewSecret(key: "KEY", value: " v ", note: " \n ", projectID: Fixture.infra.id, in: Fixture.catalog)
+        #expect(secret.note == nil)
+        #expect(secret.value == " v ")
+    }
+
+    @Test func aLongValueIsNamedUntilItIsShorter() {
+        let long = String(repeating: "v", count: 25_001)
+        let id = Fixture.infra.id
+        #expect(!NewSecret.Invalid.longValue.isFixed(key: "K", value: long, note: "", projectID: id, in: Fixture.catalog))
+        #expect(NewSecret.Invalid.longValue.isFixed(key: "K", value: "v", note: "", projectID: id, in: Fixture.catalog))
+    }
+}

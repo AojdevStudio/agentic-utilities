@@ -82,6 +82,9 @@ extension NewSecret.Invalid {
         switch self {
         case .emptyKey: "Enter a key."
         case .emptyValue: "Enter a value."
+        case .longKey: "This key is too long. Bitwarden takes \(SecretLimits.key.formatted()) characters."
+        case .longValue: "This value is too long. Bitwarden takes \(SecretLimits.value.formatted()) characters."
+        case .longNote: "This note is too long. Bitwarden takes \(SecretLimits.note.formatted()) characters."
         case .missingProject: "Choose a project."
         case .unknownProject: "That project is no longer available. Choose another."
         }

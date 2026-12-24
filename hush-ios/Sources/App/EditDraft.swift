@@ -113,7 +113,7 @@ struct EditDraft: Equatable {
     func openProblem(in catalog: Catalog) -> NewSecret.Invalid? {
         // The project it already had, or none, is always a valid one to keep.
         if invalid == .unknownProject, projectID == originalProjectID { return nil }
-        return invalid?.isFixed(key: key, value: newValue, projectID: projectID, in: catalog) == true ? nil : invalid
+        return invalid?.isFixed(key: key, value: newValue, note: note, projectID: projectID, in: catalog) == true ? nil : invalid
     }
 
     var isUnconfirmed: Bool { notice == .unconfirmed }

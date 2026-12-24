@@ -46,7 +46,7 @@ struct EditSecretView: View {
                         .autocorrectionDisabled()
                         .focused($focus, equals: .key)
                         .accessibilityIdentifier("edit-key")
-                    fieldError(for: [.emptyKey])
+                    fieldError(for: [.emptyKey, .longKey])
 
                     TextField("Note (optional)", text: field(\.note), axis: .vertical)
                         .lineLimit(2...6)
@@ -54,6 +54,7 @@ struct EditSecretView: View {
                         .focused($focus, equals: .note)
                         .privacySensitive()
                         .accessibilityIdentifier("edit-note")
+                    fieldError(for: [.longNote])
                 }
                 .frozen(isFrozen, focus: $focus)
 
@@ -97,7 +98,7 @@ struct EditSecretView: View {
                 set: { text in if model.edit?.newValue != nil { model.changeEdit(\.newValue, to: text) } }
             ), isHidden: isValueHidden, isFrozen: isFrozen, onCopy: model.copyTyped,
                 focus: $focus, field: .value)
-            fieldError(for: [.emptyValue])
+            fieldError(for: [.emptyValue, .longValue])
             Button("Keep the current value") {
                 model.changeEdit(\.newValue, to: nil)
                 model.changeEdit(\.invalid, to: nil)

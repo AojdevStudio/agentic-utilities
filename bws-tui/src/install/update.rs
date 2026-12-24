@@ -167,13 +167,17 @@ fn exchange(bin: &Dir) -> Result<()> {
 }
 
 fn manager(program: &str, args: &[&str]) -> Result<String> {
+    manager_within(15, program, args)
+}
+
+fn manager_within(seconds: u64, program: &str, args: &[&str]) -> Result<String> {
     let args = args.iter().map(|v| v.to_string()).collect::<Vec<_>>();
     let (status, stdout) = native_host::run_within(
         program,
         &args,
         None,
         native_io::Budget {
-            time: Duration::from_secs(15),
+            time: Duration::from_secs(seconds),
             ..native_io::BUDGET
         },
     )?;
@@ -221,7 +225,9 @@ fn restart(wanted: &Version) -> Result<()> {
             &["kickstart", "-k", &format!("system/{LAUNCHD_LABEL}")],
         )?;
     } else {
-        manager("/usr/bin/systemctl", &["restart", UNIT_NAME])?;
+        // systemctl waits for the job. Stopping it early leaves the job running, and a
+        // rollback would race it. systemd gives a stop 90 seconds by default.
+        manager_within(120, "/usr/bin/systemctl", &["restart", UNIT_NAME])?;
     }
     let until = Instant::now() + Duration::from_secs(130);
     loop {

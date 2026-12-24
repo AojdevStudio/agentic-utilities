@@ -4,6 +4,10 @@ Run `hush update` from the system installation on Apple silicon or x86_64 GNU/Li
 
 The updater needs a healthy, matching daemon. It checks the latest stable release, refuses to interrupt an active operation, installs the verified image and restarts the service. New requests receive a retry message during the swap. The service rebuilds its catalog, so allow time for the provider to answer. If startup fails, Hush restores the previous binary and checks the service again. A provider outage can prevent both versions from starting. Check `hush status` and the service logs if recovery fails.
 
+A daemon older than 0.2.0 refuses the `macos_share_permissions` key and does not start. Remove the key from `/etc/hush/hushd.toml` before you go back to one.
+
+The updater handles only `/usr/local/bin/hush`. For a service that runs another path, use the bootstrap steps below with the path in its service definition.
+
 ## Maintenance for permanent runs
 
 If the broker is busy, the updater stops before changing anything. It lists the program names and PIDs of direct children it can still see. It never reads their arguments or environment. Names may be truncated. A short operation can end before the list is collected.

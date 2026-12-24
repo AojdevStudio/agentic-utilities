@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A token is saved. Unlock shows the device authentication prompt. Never unlocks on its own,
-/// so a cancelled prompt cannot loop.
+/// A token is saved. The device prompt shows by itself once per visit. Unlock is the way back in after
+/// a cancelled prompt or the user's own Lock.
 struct LockedView: View {
     @Bindable var model: AppModel
     @State private var confirmingForget = false

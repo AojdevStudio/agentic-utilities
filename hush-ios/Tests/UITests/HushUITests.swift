@@ -19,11 +19,9 @@ import XCTest
         app.descendants(matching: .any).matching(identifier: "secret-row")
     }
 
+    /// The device prompt shows by itself, so the vault opens without a tap.
     private func unlock() {
-        let unlock = app.buttons["unlock-button"]
-        XCTAssertTrue(unlock.waitForExistence(timeout: 5))
-        unlock.tap()
-        XCTAssertTrue(app.buttons["add-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["add-button"].waitForExistence(timeout: 10))
     }
 
     /// Connect, search, and open two secrets that share a key. Each opens its own masked detail.
@@ -70,9 +68,7 @@ import XCTest
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
         launch("saved")
-        let unlock = app.buttons["unlock-button"]
-        XCTAssertTrue(unlock.waitForExistence(timeout: 5))
-        unlock.tap()
+        unlock()
         // Only the compact layout has this menu. It appears with the list, so check it first.
         if app.buttons["project-filter"].waitForExistence(timeout: 3) {
             throw XCTSkip("Compact width shows one column.")
@@ -118,7 +114,17 @@ import XCTest
         }
     }
 
-    /// Going to the background locks, and the revealed value is gone when the app returns.
+    /// A cancelled prompt leaves the Unlock button and does not come back by itself.
+    func testCancelledPromptLeavesTheUnlockButton() {
+        launch("cancelledUnlock")
+        let button = app.buttons["unlock-button"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["add-button"].waitForExistence(timeout: 2))
+        button.tap()
+        unlock()
+    }
+
+    /// Going to the background locks. The app opens again by itself, without the revealed value.
     func testBackgroundLocksAndClearsTheOpenSecret() {
         launch("saved")
         unlock()
@@ -130,7 +136,7 @@ import XCTest
         XCUIDevice.shared.press(.home)
         app.activate()
 
-        XCTAssertTrue(app.buttons["unlock-button"].waitForExistence(timeout: 5))
+        unlock()
         XCTAssertFalse(element("detail-value").exists)
         XCTAssertFalse(element("detail-value-masked").exists)
     }

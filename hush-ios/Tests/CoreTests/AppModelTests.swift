@@ -80,6 +80,70 @@ import UIKit
         #expect(!pasteboard.hasStrings)
     }
 
+    private func savedModel(loadFailure: VaultFailure? = nil) -> (AppModel, FakeCredentialStore) {
+        let credentials = FakeCredentialStore(saved: Credential(token: "0.test", region: .us), loadFailure: loadFailure)
+        let store = VaultStore(credentials: credentials, deviceAuthenticator: FakeDeviceAuthenticator(),
+                               makeConnection: FakeBackend().factory)
+        return (AppModel(store: store), credentials)
+    }
+
+    /// The scene can turn active before or after the saved token is found. Either order prompts once.
+    @Test(arguments: [false, true])
+    func openingTheAppUnlocksWithoutATap(activeFirst: Bool) async {
+        let (model, credentials) = savedModel()
+        if activeFirst { model.enterForeground() }
+        await model.restore()
+        #expect(credentials.loads == (activeFirst ? 1 : 0))
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(credentials.loads == 1)
+        #expect(model.store.phase.catalog != nil)
+    }
+
+    @Test func returningToTheAppUnlocksWithoutATap() async {
+        let (model, credentials) = savedModel()
+        model.enterForeground()
+        await model.restore()
+        model.enterBackground()
+        #expect(model.store.phase == .locked)
+        await model.unlockByItself()
+        #expect(credentials.loads == 1, "prompted off screen")
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(credentials.loads == 2)
+        #expect(model.store.phase.catalog != nil)
+    }
+
+    /// The prompt itself makes the scene inactive, then active. That must not show it again.
+    @Test func aCancelledPromptComesBackOnlyOnTheNextVisit() async {
+        let (model, credentials) = savedModel(loadFailure: .deviceAuthenticationCancelled)
+        model.enterForeground()
+        await model.restore()
+        #expect(model.unlockFailure == .deviceAuthenticationCancelled)
+        for _ in 0..<3 {
+            model.enterForeground()
+            await model.unlockByItself()
+        }
+        #expect(credentials.loads == 1)
+        model.enterBackground()
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(credentials.loads == 2)
+    }
+
+    @Test func theUsersOwnLockStaysLockedUntilTheyLeave() async {
+        let (model, credentials) = savedModel()
+        model.enterForeground()
+        await model.restore()
+        model.lock()
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(model.store.phase == .locked)
+        #expect(credentials.loads == 1)
+        await model.unlock()
+        #expect(model.store.phase.catalog != nil)
+    }
+
     @Test(arguments: [false, true])
     func refreshedProjectsKeepOnlyAnExistingFilter(removed: Bool) async throws {
         let refreshed = OSAllocatedUnfairLock(initialState: false)

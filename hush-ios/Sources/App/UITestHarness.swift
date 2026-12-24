@@ -11,6 +11,8 @@ enum UITestHarness {
         case fresh
         /// A token is saved. Unlock succeeds without a prompt.
         case saved
+        /// Like `saved`, but the first device prompt is cancelled.
+        case cancelledUnlock
         /// Like `saved`, but every create is stored and its reply is lost.
         case lostCreateReply
     }
@@ -19,7 +21,7 @@ enum UITestHarness {
         guard let raw = environment["HUSH_UI_TEST_SCENARIO"], let scenario = Scenario(rawValue: raw) else { return nil }
         let server = FakeServer(losesCreateReply: scenario == .lostCreateReply)
         return VaultStore(
-            credentials: FakeCredentials(saved: scenario != .fresh),
+            credentials: FakeCredentials(saved: scenario != .fresh, cancelsFirstLoad: scenario == .cancelledUnlock),
             deviceAuthenticator: FakeAuthenticator(),
             makeConnection: { _ in FakeConnection(server: server) }
         )
@@ -122,14 +124,21 @@ private final class FakeConnection: SecretConnection {
 
 private final class FakeCredentials: CredentialStore {
     private let saved: OSAllocatedUnfairLock<Credential?>
+    private let cancelsNextLoad: OSAllocatedUnfairLock<Bool>
 
-    init(saved: Bool) {
+    init(saved: Bool, cancelsFirstLoad: Bool) {
+        cancelsNextLoad = OSAllocatedUnfairLock(initialState: cancelsFirstLoad)
         self.saved = OSAllocatedUnfairLock(initialState: saved ? Credential(token: "ui-test-placeholder", region: .us) : nil)
     }
 
     func hasCredential() async -> Bool { saved.withLock { $0 != nil } }
 
     func load() async throws(VaultFailure) -> Credential {
+        let cancels = cancelsNextLoad.withLock { next in
+            defer { next = false }
+            return next
+        }
+        if cancels { throw .deviceAuthenticationCancelled }
         guard let credential = saved.withLock({ $0 }) else { throw .notConfigured }
         return credential
     }

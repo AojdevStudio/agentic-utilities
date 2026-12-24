@@ -99,6 +99,8 @@ struct RunSpec { bindings: Vec<Binding>, program: OsString, args: Vec<OsString>,
 
 Approval checks the account password of the socket's peer uid: PAM on Linux, OpenDirectory on macOS. Agents do not know the password. Touch ID can replace this later. Edit, delete, and TUI copy go through the same approval.
 
+Remembered approval (decided 2026-12-23): the daemon remembers for 15 minutes that the password was typed. The memory covers reveal and copy only, for one uid on one terminal session, identified by the terminal device, the session leader, and the leader's start time. Use does not extend it, and time asleep counts. Edit and delete always ask. The caller must still be in the foreground of that terminal. What this gives up: a program that you run in the foreground of that window can reveal or copy without the password until the 15 minutes end.
+
 Add policy (decided 2026-10-14): daemon-backed add does not require password approval. Add must fail if the key already exists in the resolved project. Overwriting a value counts as an edit, and an edit needs approval.
 
 ### Ownership

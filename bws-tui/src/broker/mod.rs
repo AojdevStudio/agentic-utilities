@@ -35,6 +35,7 @@ pub(crate) mod paths;
 pub(crate) mod peercred;
 pub(crate) mod policy;
 mod protocol;
+mod remember;
 mod request;
 pub(crate) mod run_io;
 pub(crate) mod run_loop;
@@ -50,6 +51,7 @@ mod spawn_exec;
 mod spawn_fd;
 pub(crate) mod token;
 mod tty;
+mod tty_session;
 
 #[cfg(test)]
 pub(crate) use backend::VaultBackend;
@@ -89,6 +91,8 @@ mod human_tests;
 pub(crate) mod private_temp_harness;
 #[cfg(test)]
 mod pty_harness;
+#[cfg(test)]
+mod remember_tests;
 #[cfg(test)]
 mod round2_tests;
 #[cfg(test)]

@@ -38,7 +38,7 @@ pub(super) fn key(key: &str) -> SecretSelector {
     }
 }
 
-fn tty(op: Operation) -> Step {
+pub(super) fn tty(op: Operation) -> Step {
     Step {
         op,
         fds: vec![Fd::Tty],
@@ -136,7 +136,7 @@ fn disconnect_during_approval_fetches_nothing() {
 }
 
 #[test]
-fn edit_delete_and_copy_each_need_a_fresh_approval() {
+fn edit_and_delete_ask_again_right_after_a_copy() {
     let dir = tempdir("human-fresh");
     let (vault, auth) = (vault(), FakeAuth::new());
     let (socket, daemon) = human_daemon(&dir, vault.clone(), auth.clone(), 1);
@@ -184,7 +184,11 @@ fn edit_delete_and_copy_each_need_a_fresh_approval() {
             key: "OTHER".into()
         })
     );
-    assert_eq!(auth.calls(), 3, "no approval was reused");
+    assert_eq!(
+        auth.calls(),
+        3,
+        "edit and delete used a remembered password"
+    );
     assert_eq!(
         vault.stored("s1").unwrap(),
         VALUE.as_bytes(),

@@ -125,7 +125,7 @@ pub(crate) fn check_value_input(fd: BorrowedFd<'_>) -> Result<(), DescriptorProb
     }
 }
 
-fn fstat(fd: BorrowedFd<'_>) -> Option<libc::stat> {
+pub(super) fn fstat(fd: BorrowedFd<'_>) -> Option<libc::stat> {
     // SAFETY: zeroed stat is a valid out buffer for fstat.
     let mut stat: libc::stat = unsafe { std::mem::zeroed() };
     // SAFETY: fstat writes into a valid buffer.
@@ -134,12 +134,12 @@ fn fstat(fd: BorrowedFd<'_>) -> Option<libc::stat> {
 
 /// `st_rdev` is unsigned on Linux and a signed 32-bit `dev_t` on macOS.
 #[cfg(target_os = "macos")]
-fn device_number(stat: &libc::stat) -> u64 {
+pub(super) fn device_number(stat: &libc::stat) -> u64 {
     u64::from(stat.st_rdev as u32)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn device_number(stat: &libc::stat) -> u64 {
+pub(super) fn device_number(stat: &libc::stat) -> u64 {
     stat.st_rdev
 }
 
@@ -178,10 +178,9 @@ fn parse_proc_stat(stat: &str) -> Option<PeerTerminal> {
     })
 }
 
-/// macOS `proc_pidinfo(PROC_PIDTBSDINFO)`: the controlling terminal device,
-/// its foreground process group, and the process group. No terminal is `NODEV`.
+/// macOS `proc_pidinfo(PROC_PIDTBSDINFO)`: the kernel's record of one process.
 #[cfg(target_os = "macos")]
-fn peer_terminal(pid: i32) -> Option<PeerTerminal> {
+pub(super) fn process_info(pid: i32) -> Option<libc::proc_bsdinfo> {
     // SAFETY: zeroed proc_bsdinfo is a valid out buffer.
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
@@ -195,7 +194,15 @@ fn peer_terminal(pid: i32) -> Option<PeerTerminal> {
             size,
         )
     };
-    if written != size || info.e_tdev == u32::MAX {
+    (written == size).then_some(info)
+}
+
+/// The controlling terminal device, its foreground process group, and the
+/// process group. No terminal is `NODEV`.
+#[cfg(target_os = "macos")]
+fn peer_terminal(pid: i32) -> Option<PeerTerminal> {
+    let info = process_info(pid)?;
+    if info.e_tdev == u32::MAX {
         return None;
     }
     Some(PeerTerminal {

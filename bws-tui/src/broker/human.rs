@@ -22,9 +22,11 @@ use super::operation::{DescriptorProblem, Operation, Outcome, Refusal, SecretSel
 use super::operation::{ValueChange, ValueSource};
 use super::peercred::PeerCredentials;
 use super::protocol::ResponseFrame;
+use super::remember::{Remembered, REMEMBER_FOR};
 use super::request::RequestControl;
 use super::slots::{descriptors, Readers, Slots};
 use super::spawn_fd::FdCeiling;
+use super::tty_session::terminal_session;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
@@ -35,6 +37,7 @@ use std::time::Duration;
 pub(crate) struct HumanConfig {
     pub(crate) auth: Arc<dyn Authenticator>,
     pub(crate) mutation: Mutex<()>,
+    pub(crate) remembered: Remembered,
     /// The whole request's one deadline, from handler entry.
     pub(crate) timeout: Duration,
     readers: Children,
@@ -51,6 +54,7 @@ impl HumanConfig {
         Self {
             auth,
             mutation: Mutex::new(()),
+            remembered: Remembered::new(REMEMBER_FOR),
             timeout: APPROVAL_TIMEOUT,
             readers: Children::new(readers),
             ceiling,
@@ -212,7 +216,8 @@ fn add_secret(
     add(context.backend, lock, control, &project, key, note, &value)
 }
 
-/// Resolve, audit, approve on the terminal, then act.
+/// Resolve, audit, approve on the terminal, then act. A reveal or copy uses a
+/// remembered password. An edit or delete always asks.
 fn approved(
     context: &mut Context<'_>,
     secret: &SecretSelector,
@@ -231,7 +236,17 @@ fn approved(
         uid: peer.uid,
         pid: peer.pid,
     };
-    approve(context.slots.console()?, &request, &*context.config.auth)?;
+    let console = context.slots.console()?;
+    let session = terminal_session(console.fd(), peer);
+    let remembered = &context.config.remembered;
+    let known = matches!(action, Action::Reveal | Action::Copy)
+        && session.is_some_and(|session| remembered.covers(session));
+    if !known {
+        approve(console, &request, &*context.config.auth)?;
+        if let Some(session) = session {
+            remembered.remember(session);
+        }
+    }
     live(control)?;
     match action {
         Action::Reveal | Action::Copy => {

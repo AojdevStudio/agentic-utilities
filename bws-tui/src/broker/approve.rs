@@ -1,6 +1,7 @@
 //! Fresh password approval for one request. The account comes from the
 //! kernel peer uid, never from the client. The password lives only in a
-//! bounded zeroizing buffer and is never cached.
+//! bounded zeroizing buffer and is never cached. `remember` keeps only the
+//! fact that it was typed.
 
 use super::console::{escape, Console, Interrupt};
 use super::identity::{AccountDb, SystemAccounts};

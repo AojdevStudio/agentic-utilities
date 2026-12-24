@@ -62,19 +62,26 @@ struct SecretListView: View {
                         NavigationLink(value: secret.id) { row }
                     }
                 }
-                .swipeActions(edge: .trailing) { rowActions(secret) }
-                .contextMenu { rowActions(secret) }
+                .swipeActions(edge: .trailing) {
+                    // No destructive role: it removes the row before the question is answered.
+                    deleteButton(secret).tint(.red)
+                    editButton(secret).tint(.hushTint)
+                }
+                .contextMenu {
+                    editButton(secret)
+                    Divider()
+                    deleteButton(secret, role: .destructive)
+                }
             }
         }
     }
 
-    /// The delete button has no destructive role, because that role removes the row before the question is answered.
-    @ViewBuilder
-    private func rowActions(_ secret: SecretSummary) -> some View {
-        Button { model.askToDelete(secret.id) } label: { Label("Delete", systemImage: "trash") }
-            .tint(.red)
+    private func editButton(_ secret: SecretSummary) -> some View {
         Button { model.beginEdit(secret.id) } label: { Label("Edit", systemImage: "pencil") }
-            .tint(.hushTint)
+    }
+
+    private func deleteButton(_ secret: SecretSummary, role: ButtonRole? = nil) -> some View {
+        Button(role: role) { model.askToDelete(secret.id) } label: { Label("Delete", systemImage: "trash") }
     }
 
     @ViewBuilder

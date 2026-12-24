@@ -7,7 +7,7 @@ struct HushApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        _model = State(initialValue: AppModel(store: Self.makeStore()))
+        _model = State(initialValue: AppModel(store: Self.makeStore(), clipboard: Self.makeClipboard()))
     }
 
     var body: some Scene {
@@ -35,6 +35,13 @@ struct HushApp: App {
         if let store = UITestHarness.store() { return store }
         #endif
         return .live()
+    }
+
+    private static func makeClipboard() -> Clipboard {
+        #if DEBUG
+        if let clipboard = UITestHarness.clipboard() { return clipboard }
+        #endif
+        return Clipboard()
     }
 }
 

@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 /// Copies one value for this device only, with a system expiry and a matching cleanup timer.
 @MainActor final class Clipboard {
+    nonisolated static let defaultLifetime: Duration = .seconds(30)
+
     private let pasteboard: UIPasteboard
     private let lifetime: Duration
     private var ownedChangeCount: Int?
@@ -10,7 +12,7 @@ import UniformTypeIdentifiers
     private var releasedChangeCount: Int?
     private var expiry: Task<Void, Never>?
 
-    init(pasteboard: UIPasteboard = .general, lifetime: Duration = .seconds(30)) {
+    init(pasteboard: UIPasteboard = .general, lifetime: Duration = Clipboard.defaultLifetime) {
         self.pasteboard = pasteboard
         self.lifetime = lifetime
     }

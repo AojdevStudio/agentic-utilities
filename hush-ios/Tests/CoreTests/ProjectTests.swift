@@ -189,6 +189,37 @@ import UIKit
         #expect(sent.withLock { $0.count } == 2)
     }
 
+    /// The form closes between the tap on Refresh and the look. The answer goes to the list, where someone sees it.
+    @Test func aCheckOfAClosedFormAnswersOnTheList() async {
+        let model = await openModel(failure: "unknown_write")
+        await open(.add, in: model)
+        await save("Shop", place: .add, in: model)
+        #expect(model.projectProblem?.naming.place == .add)
+        let sheet = model.sheetGeneration
+        model.projectProblem = nil
+        model.sheet = nil
+        await model.checkProject(ProjectNaming(place: .add, name: "Shop"), sheet: sheet)
+        #expect(model.projectProblem?.naming == ProjectNaming(place: .list, name: "Shop"))
+        #expect(model.projectProblem?.reason == .notFound)
+    }
+
+    /// Two renames of one project would race on the server, whatever the names are.
+    @Test func aRenameThatStillRunsHoldsTheNextOneBack() async {
+        let (left, gate) = (Gate(), Gate())
+        let model = await openModel(hold: { await left.open(); await gate.wait() })
+        async let first: Void = save("Bakery", id: Fixture.cafe.id, in: model)
+        await left.wait()
+        model.enterBackground()
+        model.enterForeground()
+        await model.unlockByItself()
+        model.projectProblem = nil
+        await save("Coffee", id: Fixture.cafe.id, in: model)
+        #expect(sent.withLock { $0.count } == 1)
+        #expect(model.projectProblem?.naming.name == "Bakery", "the question is about the one that runs")
+        await gate.open()
+        await first
+    }
+
     /// Hush locked before the answer. After the unlock it says so, unless the list shows the project.
     @Test(arguments: [true, false])
     func aProjectOnItsWayIsNamedAfterTheUnlock(arrived: Bool) async {

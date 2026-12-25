@@ -171,8 +171,10 @@ import UIKit
         async let first: Void = model.copyValue(of: Fixture.stripe.id)
         await sent.wait()
         pasteboard.string = "from another app"
+        let before = model.copyGeneration
         async let second: Void = model.copyValue(of: Fixture.stripe.id)
         for _ in 0 ..< 20 { await Task.yield() }
+        #expect(model.copyGeneration != before, "the second copy did not start")
         await gate.open()
         await first
         await second

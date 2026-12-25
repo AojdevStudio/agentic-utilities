@@ -96,7 +96,10 @@ extension AppModel {
         }
         guard !isTaken else { return showProjectProblem(.sameName, of: sent) }
         // Sent before a lock and still running. A second one would make the same project twice.
-        guard !isOnTheWay(naming) else { return showProjectProblem(.unconfirmed, of: sent) }
+        if var running = onTheWay(naming) {
+            running.place = naming.place
+            return showProjectProblem(.unconfirmed, of: SentProject(naming: running, sheet: projectNamingSheet))
+        }
         let started = epoch
         // Nothing is chosen until the answer is clear. A lost one must not leave the secret in the project before.
         let (before, patch) = (projectOfForm(naming.place), edit?.patch)
@@ -128,10 +131,10 @@ extension AppModel {
         }
     }
 
-    /// The same request, whichever screen asked.
-    private func isOnTheWay(_ naming: ProjectNaming) -> Bool {
-        projectsOnTheWay.contains {
-            $0.id == naming.id && $0.name.localizedCaseInsensitiveCompare(naming.name) == .orderedSame
+    /// A request that still runs for the same new name, or for any name of the same project.
+    private func onTheWay(_ naming: ProjectNaming) -> ProjectNaming? {
+        projectsOnTheWay.first {
+            $0.id == naming.id && (naming.id != nil || $0.name.localizedCaseInsensitiveCompare(naming.name) == .orderedSame)
         }
     }
 
@@ -165,16 +168,17 @@ extension AppModel {
     }
 
     /// Looks whether an unknown save arrived. It only reads. Without an answer the question stays.
-    func checkProject(_ naming: ProjectNaming) async {
+    /// `sheet` is the `sheetGeneration` of the tap. The form can close before this starts.
+    func checkProject(_ naming: ProjectNaming, sheet: UInt64? = nil) async {
         let started = epoch
-        let sent = SentProject(naming: naming, sheet: sheetGeneration)
+        let sent = SentProject(naming: naming, sheet: sheet ?? sheetGeneration)
         checkedProject = sent
         defer { if started == epoch { checkedProject = nil } }
         // A refresh that already runs can have asked before the save. This one asks after it.
         while isRefreshing, started == epoch, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         guard started == epoch else { return }
         // A list that was asked for before the reply is in proves nothing about it.
-        let isStillRunning = isOnTheWay(naming)
+        let isStillRunning = onTheWay(naming) != nil
         let isAnswered = await refresh()
         guard started == epoch else { return }
         guard isAnswered, let catalog = store.phase.catalog else { return showProjectProblem(.unconfirmed, of: sent) }
@@ -220,7 +224,7 @@ struct ProjectNamingAlerts: ViewModifier {
             }
             .alert(model.projectProblem?.title ?? "", isPresented: hasProblem, presenting: model.projectProblem) { problem in
                 if problem.reason == .unconfirmed {
-                    Button("Refresh") { Task { await model.checkProject(problem.naming) } }
+                    Button("Refresh") { [sheet = model.sheetGeneration] in Task { await model.checkProject(problem.naming, sheet: sheet) } }
                 } else {
                     Button("Try again") { model.nameProject(problem.naming) }
                 }

@@ -32,6 +32,7 @@ import Testing
         #expect(credentials.saved == Credential(token: "0.new", region: .eu))
         #expect(backend.regions == [.eu])
         #expect(authenticator.prompts == 1)
+        #expect(credentials.approvedBy == ObjectIdentifier(authenticator.approval.context), "the Keychain would ask again")
     }
 
     @Test func connectWithRejectedTokenSavesNothing() async {
@@ -401,6 +402,6 @@ private final class SlowCredentialStore: CredentialStore {
     }
 
     func load() async throws(VaultFailure) -> Credential { saved }
-    func save(_ credential: Credential) async throws(VaultFailure) {}
+    func save(_ credential: Credential, approval: DeviceApproval) async throws(VaultFailure) {}
     func delete() async throws(VaultFailure) {}
 }

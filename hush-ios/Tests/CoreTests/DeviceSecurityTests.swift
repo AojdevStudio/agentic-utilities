@@ -55,9 +55,9 @@ import UIKit
 @Suite(.serialized, .timeLimit(.minutes(1))) struct KeychainCredentialStoreTests {
     @Test func savedRecordIsDeviceOnlyPasscodeGatedAndNotSynced() async throws {
         let store = KeychainCredentialStore(service: "HushTests-\(UUID().uuidString)")
-        try await store.save(Credential(token: "0.test", region: .eu))
+        try await store.save(Credential(token: "0.test", region: .eu), approval: DeviceApproval(context: LAContext()))
         #expect(await store.hasCredential())
-        try await store.save(Credential(token: "0.replacement", region: .us))
+        try await store.save(Credential(token: "0.replacement", region: .us), approval: DeviceApproval(context: LAContext()))
 
         let attributes = try #require(storedAttributes(service: store.service, account: store.account))
         #expect(attributes[kSecAttrAccessible as String] as? String == kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly as String)
@@ -75,13 +75,19 @@ import UIKit
         (errSecParam, VaultFailure.generic),
     ])
     func failedReplacementKeepsTheSavedCredential(status: OSStatus, failure: VaultFailure) async throws {
+        let prompt = LAContext()
+        let promptID = ObjectIdentifier(prompt)
         let store = KeychainCredentialStore(
             service: "HushTests-\(UUID().uuidString)",
             addItem: { _ in
                 Issue.record("A failed replacement must not add a record.")
                 return status
             },
-            updateItem: { _, _ in status }
+            updateItem: { query, _ in
+                let context = (query as NSDictionary)[kSecUseAuthenticationContext as String] as AnyObject
+                #expect(ObjectIdentifier(context) == promptID, "the Keychain would show a second prompt")
+                return status
+            }
         )
         let original = Credential(token: "0.original", region: .us)
         // This readable real Keychain fixture avoids a device prompt in this failure-path test.
@@ -100,7 +106,7 @@ import UIKit
         defer { SecItemDelete(query as CFDictionary) }
 
         await #expect(throws: failure) {
-            try await store.save(Credential(token: "0.replacement", region: .eu))
+            try await store.save(Credential(token: "0.replacement", region: .eu), approval: DeviceApproval(context: prompt))
         }
 
         #expect(await store.hasCredential())

@@ -13,7 +13,6 @@ This is the contract between the Core files and the app views. Everything here l
 | `SDKConnection.swift` | Production `SecretConnection` over the `HushBridge` C module, and `VaultStore.live()`. The only file that imports `HushBridge`. |
 | `VaultStore.swift` | `@MainActor @Observable` session state. The only object views call for vault work. |
 | `DeviceSecurity.swift` | `Credential`, `CredentialStore`, `KeychainCredentialStore`, `DeviceAuthenticator`, `LocalDeviceAuthenticator`. |
-| `PinStore.swift` | The IDs of pinned secrets in `UserDefaults`. Never a key, a value or a note. |
 | `Clipboard.swift` | `@MainActor` local, expiring pasteboard copy. |
 | `PinStore.swift` | The IDs of pinned secrets in `UserDefaults`. Never a key, a value or a note. |
 
@@ -179,7 +178,7 @@ Core sends one UTF-8 JSON object per `hush_session_call`:
 
 Replies: `{"ok":true,"data":…}` or `{"ok":false,"error":{"code":"…"}}`. Codes: `invalid_request`, `invalid_token`, `authentication`, `permission`, `network`, `locked`, `unknown_create`, `missing`, `conflict`, `read_only`, `unknown_write`, `internal`. This matches `Bridge/contract.md`. For a write, `invalid_request`, `authentication`, `permission`, `locked`, `network`, `missing`, `conflict` and `read_only` count as rejected: nothing was written. Every other failure of a write is unconfirmed.
 
-The bridge also rejects with `invalid_request` a key or a project name over 500 characters, a value over 25000, a note over 7000, or a note that is only whitespace. `NewSecret` does not check these, so they arrive as `.rejected(.invalidInput)`.
+The bridge also rejects with `invalid_request` a key or a project name over 500 characters, a value over 25000, a note over 7000, or a note that is only whitespace. `NewSecret`, `SecretEdit` and the project question check the same limits before anything is sent.
 
 ## Build needs
 

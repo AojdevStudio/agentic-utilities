@@ -54,6 +54,8 @@ struct Draft: Equatable {
 /// What the person was in the middle of when the app went to the background. The next unlock puts it
 /// back. It lives only in memory, and no view can read it. It never holds a value from the vault.
 private struct Unfinished {
+    /// Where the work belongs. A token that was replaced during a lock can open another vault.
+    let vault: VaultIdentity?
     /// Set when the add form was open.
     var draft: Draft?
     /// Set when the edit form was open.
@@ -232,11 +234,11 @@ extension SessionPhase {
         let started = epoch
         isConnecting = true
         connectFailure = nil
-        // A new token can open another vault. The unfinished add belongs to the old one.
-        unfinished = nil
         defer { if started == epoch { isConnecting = false } }
         do throws(VaultFailure) {
             try await store.connect(token: token, region: region)
+            // The unfinished work belongs to the old token. Until the new one is saved, it can still come back.
+            unfinished = nil
             guard started == epoch else { return false }
             tokenDraft = ""
             isReplacingToken = false
@@ -328,7 +330,7 @@ extension SessionPhase {
         let unknownDelete = sentDelete ?? deleteProblem.flatMap { $0.failure == nil ? $0.secret : nil }
         let unknownProject = sentProject?.naming ?? checkedProject ?? projectProblem.flatMap { $0.reason == .unconfirmed ? $0.naming : nil }
         return Unfinished(
-            draft: sheet == .create && !isSaving ? draft : nil, edit: editing, delete: unknownDelete,
+            vault: store.vaultIdentity, draft: sheet == .create && !isSaving ? draft : nil, edit: editing, delete: unknownDelete,
             project: unknownProject, selection: selection
         )
     }
@@ -337,6 +339,7 @@ extension SessionPhase {
     private func resumeUnfinished() -> Bool {
         guard let work = unfinished, let catalog = store.phase.catalog else { return false }
         unfinished = nil
+        guard work.vault == store.vaultIdentity else { return false }
         // Runs last, when it is clear which form came back.
         defer { resumeProject(work.project, in: catalog) }
         // Gone from the list means the delete worked. Otherwise it may still be on its way.

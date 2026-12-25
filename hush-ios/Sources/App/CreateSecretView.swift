@@ -57,6 +57,7 @@ struct CreateSecretView: View {
                         .privacySensitive()
                         .accessibilityIdentifier("draft-note")
                         .frozen(model.isSaving, focus: $focus)
+                    fieldError(for: [.longNote])
                 }
 
                 if let failure = model.draft.failure {

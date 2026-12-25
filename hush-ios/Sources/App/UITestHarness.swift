@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import LocalAuthentication
 import os
 
 /// Debug builds only. When UI tests set `HUSH_UI_TEST_SCENARIO`, the app runs against an in-memory
@@ -219,12 +220,12 @@ private final class FakeCredentials: CredentialStore {
         return credential
     }
 
-    func save(_ credential: Credential) async throws(VaultFailure) { saved.withLock { $0 = credential } }
+    func save(_ credential: Credential, approval: DeviceApproval) async throws(VaultFailure) { saved.withLock { $0 = credential } }
 
     func delete() async throws(VaultFailure) { saved.withLock { $0 = nil } }
 }
 
 private struct FakeAuthenticator: DeviceAuthenticator {
-    func authenticate() async throws(VaultFailure) {}
+    func authenticate() async throws(VaultFailure) -> DeviceApproval { DeviceApproval(context: LAContext()) }
 }
 #endif

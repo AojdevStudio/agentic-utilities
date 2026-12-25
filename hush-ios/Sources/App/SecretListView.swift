@@ -125,6 +125,9 @@ struct SecretListView: View {
         if rows.isEmpty {
             if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                 ContentUnavailableView.search(text: model.query)
+            } else if model.store.pendingCreate != nil {
+                // The rows about the unknown add need the room.
+                EmptyView()
             } else if catalog.projects.isEmpty {
                 ContentUnavailableView {
                     Label("No projects", systemImage: "folder")
@@ -132,9 +135,10 @@ struct SecretListView: View {
                     Text("Your access token cannot open any project yet. In Bitwarden, give its machine account access to one, then refresh. Or make a new project here.")
                 } actions: {
                     Button("Refresh") { Task { await model.refresh() } }.buttonStyle(.borderedProminent)
+                        .disabled(model.isRefreshing)
                     NewProjectButton(model: model)
                 }
-            } else if model.store.pendingCreate == nil {
+            } else {
                 ContentUnavailableView {
                     Label("No secrets", systemImage: "key")
                 } actions: {

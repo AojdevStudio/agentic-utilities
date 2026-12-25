@@ -73,5 +73,6 @@ struct SecretLimitsTests {
         let id = Fixture.infra.id
         #expect(!NewSecret.Invalid.longValue.isFixed(key: "K", value: long, note: "", projectID: id, in: Fixture.catalog))
         #expect(NewSecret.Invalid.longValue.isFixed(key: "K", value: "v", note: "", projectID: id, in: Fixture.catalog))
+        #expect(NewSecret.Invalid.longKey.isFixed(key: "", value: "v", note: "", projectID: id, in: Fixture.catalog))
     }
 }

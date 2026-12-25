@@ -76,6 +76,13 @@ import Testing
         #expect(sent.withLock { $0.isEmpty })
     }
 
+    @Test func aNameThatIsTooLongIsNotSent() async {
+        let model = await openModel()
+        await save(String(repeating: "x", count: SecretLimits.key + 1), in: model)
+        #expect(model.projectProblem?.reason == .longName)
+        #expect(sent.withLock { $0.isEmpty })
+    }
+
     @Test func nothingIsSentForABlankOrUnchangedName() async {
         let model = await openModel()
         await save("  ", in: model)

@@ -268,6 +268,43 @@ import UIKit
         #expect(model.selection == nil)
     }
 
+    /// The old token stays when a new one does not work, so the work that waits for it stays too.
+    @Test func aReplacementThatFailsKeepsTheUnfinishedAdd() async throws {
+        let isRejecting = OSAllocatedUnfairLock(initialState: false)
+        let backend = FakeBackend { request in
+            if request.isCatalog { return Reply.catalog(Fixture.catalog) }
+            return isRejecting.withLock { $0 } ? Reply.error("invalid_token") : Reply.login()
+        }
+        let (model, _) = try await modelWhileAdding(backend: backend)
+        model.enterBackground()
+        isRejecting.withLock { $0 = true }
+        model.beginReplacingToken()
+        model.tokenDraft = "0.bad"
+        #expect(await !model.connect(region: .us))
+        isRejecting.withLock { $0 = false }
+        model.cancelReplacingToken()
+        model.enterForeground()
+        await model.unlock()
+        #expect(model.sheet == .create)
+        #expect(model.draft.key == "HALF_TYPED")
+    }
+
+    /// The token can be replaced and Hush locked before the answer. Old work must not open in another vault.
+    @Test func unfinishedWorkDoesNotOpenInAnotherVault() async throws {
+        let organization = OSAllocatedUnfairLock(initialState: Fixture.organizationID)
+        let backend = FakeBackend { request in
+            request.isCatalog ? Reply.catalog(Fixture.catalog) : Reply.login(organizationID: organization.withLock { $0 })
+        }
+        let (model, _) = try await modelWhileAdding(backend: backend)
+        model.enterBackground()
+        organization.withLock { $0 = UUID() }
+        model.enterForeground()
+        await model.unlock()
+        #expect(model.store.phase.catalog != nil)
+        #expect(model.sheet == nil)
+        #expect(model.draft == Draft())
+    }
+
     /// The project can disappear while the app is away. The rest of the form stays, and it asks again.
     @Test func aMissingProjectIsAskedForAgain() async throws {
         let removed = OSAllocatedUnfairLock(initialState: false)

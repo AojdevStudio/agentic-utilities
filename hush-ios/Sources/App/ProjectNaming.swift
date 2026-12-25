@@ -23,7 +23,7 @@ struct SentProject: Equatable {
 
 /// A project that was not saved, or may not be.
 struct ProjectProblem: Equatable {
-    enum Reason: Equatable { case failure(VaultFailure), unconfirmed, sameName }
+    enum Reason: Equatable { case failure(VaultFailure), unconfirmed, sameName, longName }
 
     var naming: ProjectNaming
     let reason: Reason
@@ -32,6 +32,7 @@ struct ProjectProblem: Equatable {
         switch reason {
         case .unconfirmed: "Hush could not confirm the project"
         case .failure, .sameName: "\(naming.name) was not saved"
+        case .longName: "This name is too long"
         }
     }
 
@@ -42,6 +43,7 @@ struct ProjectProblem: Equatable {
         case .failure(let failure): failure.message(in: .vault)
         case .unconfirmed: "\(naming.name) may or may not be saved. Refresh to see if it is there."
         case .sameName: "There is already a project with this name. Use another name."
+        case .longName: "A project name can have \(SecretLimits.key) characters."
         }
     }
 }
@@ -68,6 +70,10 @@ extension AppModel {
         projectNaming = nil
         naming.name = naming.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !naming.name.isEmpty, naming.id.flatMap({ catalog.project($0)?.name }) != naming.name else { return }
+        guard naming.name.unicodeScalars.count <= SecretLimits.key else {
+            projectProblem = ProjectProblem(naming: naming, reason: .longName)
+            return
+        }
         let isTaken = catalog.projects.contains {
             $0.id != naming.id && $0.name.localizedCaseInsensitiveCompare(naming.name) == .orderedSame
         }

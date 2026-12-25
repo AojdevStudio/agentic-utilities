@@ -168,12 +168,16 @@ nonisolated struct NewSecret: Sendable {
         /// True once the person fixed the field that this is about. A nil value is one that stays as it is.
         func isFixed(key: String, value: String?, note: String, projectID: ProjectID?, in catalog: Catalog) -> Bool {
             switch self {
-            case .emptyKey, .longKey: (try? SecretLimits.check(key: key)) != nil
-            case .emptyValue, .longValue: (try? SecretLimits.check(value: value)) != nil
-            case .longNote: (try? SecretLimits.check(note: note)) != nil
+            case .emptyKey: !Self.trim(key).isEmpty
+            case .longKey: Self.trim(key).unicodeScalars.count <= SecretLimits.key
+            case .emptyValue: value?.isEmpty != true
+            case .longValue: (value ?? "").unicodeScalars.count <= SecretLimits.value
+            case .longNote: Self.trim(note).unicodeScalars.count <= SecretLimits.note
             case .missingProject, .unknownProject: projectID.flatMap { catalog.project($0) } != nil
             }
         }
+
+        private static func trim(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
     /// Trims the key, and the note as Bitwarden does. Keeps the value as typed. The project must exist in `catalog`.

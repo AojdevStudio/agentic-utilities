@@ -42,10 +42,10 @@ import Observation
         do throws(VaultFailure) {
             // The prompt comes first. A typed token can wait on the connect screen while the app is away,
             // and someone else holding the phone must not sign in with it.
-            try await deviceAuthenticator.authenticate()
+            let approval = try await deviceAuthenticator.authenticate()
             try ensureCurrent(started)
             let catalog = try await signIn(token: token, region: region, on: connection, started: started)
-            try await credentials.save(Credential(token: token, region: region))
+            try await credentials.save(Credential(token: token, region: region), approval: approval)
             hasSavedCredential = true
             if started != generation, phase == .disconnected { phase = .locked }
             try ensureCurrent(started)

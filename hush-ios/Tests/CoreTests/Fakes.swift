@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import os
 @testable import Hush
 
@@ -142,6 +143,7 @@ nonisolated final class FakeCredentialStore: CredentialStore {
         var saved: Credential?
         var loadFailure: VaultFailure?
         var loads = 0
+        var approvedBy: ObjectIdentifier?
     }
 
     private let state: OSAllocatedUnfairLock<State>
@@ -169,8 +171,12 @@ nonisolated final class FakeCredentialStore: CredentialStore {
         return saved
     }
 
-    func save(_ credential: Credential) async throws(VaultFailure) {
-        state.withLock { $0.saved = credential }
+    /// The prompt that the last save came with.
+    var approvedBy: ObjectIdentifier? { state.withLock { $0.approvedBy } }
+
+    func save(_ credential: Credential, approval: DeviceApproval) async throws(VaultFailure) {
+        let prompt = ObjectIdentifier(approval.context)
+        state.withLock { $0.saved = credential; $0.approvedBy = prompt }
     }
 
     func delete() async throws(VaultFailure) {
@@ -186,9 +192,12 @@ nonisolated final class FakeDeviceAuthenticator: DeviceAuthenticator {
 
     var prompts: Int { count.withLock { $0 } }
 
-    func authenticate() async throws(VaultFailure) {
+    let approval = DeviceApproval(context: LAContext())
+
+    func authenticate() async throws(VaultFailure) -> DeviceApproval {
         count.withLock { $0 += 1 }
         if let failure { throw failure }
+        return approval
     }
 }
 

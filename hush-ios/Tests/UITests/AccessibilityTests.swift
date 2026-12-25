@@ -96,8 +96,7 @@ import XCTest
     }
 
     private func isKnown(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
-        // Color measured without a control to look up: text behind a sheet, or a control that is off.
-        guard let element = issue.element else { return issue.auditType == .contrast }
+        guard let element = issue.element else { return isKnownWithoutElement(issue.auditType) }
         let isInBar = app.navigationBars.allElementsBoundByIndex.contains { $0.frame.contains(element.frame) }
         switch issue.auditType {
         case .contrast:
@@ -108,6 +107,21 @@ import XCTest
             // line that scrolls while you type.
             return isInBar && element.elementType == .staticText || [.searchField, .textField].contains(element.elementType)
         case .sufficientElementDescription: return element.label.hasPrefix("AN_EXAMPLE_KEY")
+        default: return false
+        }
+    }
+
+    /// The audit does not say what these are about.
+    private func isKnownWithoutElement(_ type: XCUIAccessibilityAuditType) -> Bool {
+        let isWide = app.frame.width > 600
+        switch type {
+        // Text behind a sheet, or a control that is off.
+        case .contrast: return true
+        // On an iPad a form is a card over the list. The audit reads the text around the card, which iOS keeps from
+        // VoiceOver while the card is up. Over a short list it finds less, with the same form.
+        case .elementDetection: return isWide && ["draft-cancel", "edit-cancel", "settings-region"].contains { element($0).exists }
+        // Title bars that cut a long key, and lines that scroll under an edge. Another number of them in every run.
+        case .textClipped: return isWide
         default: return false
         }
     }

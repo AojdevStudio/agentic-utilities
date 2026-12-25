@@ -93,7 +93,7 @@ struct EditSecretView: View {
     private var valueRows: some View {
         if isReplacingValue {
             ValueField(label: "New value", identifier: "edit-value", text: Binding(
-                get: { model.edit?.newValue ?? "" },
+                get: { (model.edit ?? draft).newValue ?? "" },
                 set: { text in if model.edit?.newValue != nil { model.changeEdit(\.newValue, to: text) } }
             ), isHidden: isValueHidden, isFrozen: isFrozen, onCopy: model.copyTyped,
                 focus: $focus, field: .value)

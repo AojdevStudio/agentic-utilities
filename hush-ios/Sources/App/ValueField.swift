@@ -40,7 +40,7 @@ struct ValueField<Field: Hashable>: View {
                     .contentShape(.rect)
                     // In a form row a tap does not always reach the text view, so the box asks for the focus.
                     .simultaneousGesture(TapGesture().onEnded {
-                        if focus.wrappedValue != field { focus.wrappedValue = field }
+                        if !isFrozen, focus.wrappedValue != field { focus.wrappedValue = field }
                     })
             }
             ViewThatFits(in: .horizontal) {
@@ -65,7 +65,8 @@ struct ValueField<Field: Hashable>: View {
     private var tools: some View {
         // The system button pastes without the "Allow Paste" question.
         PasteButton(payloadType: String.self) { copied in
-            guard let first = copied.first else { return }
+            // The text can arrive after the save left.
+            guard !isFrozen, let first = copied.first else { return }
             recipe = nil
             text = first
         }
@@ -109,6 +110,7 @@ struct ValueField<Field: Hashable>: View {
     }
 
     private func generate(_ next: ValueRecipe) {
+        guard !isFrozen else { return }
         recipe = next
         text = next.makeValue()
     }

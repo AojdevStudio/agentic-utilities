@@ -186,6 +186,7 @@ extension AppModel {
     }
 
     func cancelEdit() {
+        guard !isSaving else { return }
         editGeneration &+= 1
         isCheckingEdit = false
         edit = nil
@@ -315,6 +316,7 @@ extension AppModel {
     /// Asks first. The question names the secret and its project.
     func askToDelete(_ id: SecretID) {
         guard !isDeleting else { return }
+        editRequest = nil
         deleteTarget = store.phase.catalog?.secret(id)
     }
 

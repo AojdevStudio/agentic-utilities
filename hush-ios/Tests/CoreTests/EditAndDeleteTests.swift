@@ -460,6 +460,34 @@ private final class Vault: Sendable {
         #expect(draft.patch.note == nil)
     }
 
+    /// Save by keyboard can start while "Throw away what you typed?" is still on screen.
+    @Test func aFormIsNotThrownAwayWhileItsSaveRuns() async {
+        let (sent, gate) = (Gate(), Gate())
+        let model = await openModel { request in
+            if case .update = request { await sent.open(); await gate.wait() }
+        }
+        model.beginEdit(Fixture.stripe.id)
+        model.changeEdit(\.note, to: "mine")
+        async let save: Void = model.saveEdit()
+        await sent.wait()
+        model.cancelEdit()
+        #expect(model.sheet == .edit)
+        await gate.open()
+        await save
+        #expect(model.sheet == nil)
+        #expect(vault.stripe?.note == "mine")
+    }
+
+    @Test func theDeleteQuestionDropsAnEditThatStillWaits() async {
+        let model = await openModel()
+        model.selection = nil
+        model.beginEdit(Fixture.stripe.id)
+        model.askToDelete(Fixture.stripe.id)
+        await model.loadDetail(Fixture.stripe.id)
+        #expect(model.sheet == nil, "a form came up behind the question")
+        #expect(model.deleteTarget?.id == Fixture.stripe.id)
+    }
+
     // MARK: Leave and return
 
     @Test func leavingWhileEditingKeepsOnlyWhatWasTyped() async {

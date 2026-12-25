@@ -9,6 +9,11 @@ struct CreateSecretView: View {
 
     private enum Field { case key, value, note }
 
+    /// Hiding changes nothing that is sent, so it does not wait for the save.
+    private var isValueHidden: Binding<Bool> {
+        Binding(get: { model.draft.isValueHidden }, set: { model.draft.isValueHidden = $0 })
+    }
+
     private func field<Value>(_ path: WritableKeyPath<Draft, Value>) -> Binding<Value> {
         Binding(get: { model.draft[keyPath: path] }, set: { model.changeDraft(path, to: $0) })
     }
@@ -17,29 +22,34 @@ struct CreateSecretView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Project", selection: field(\.projectID)) {
-                        Text("Choose").tag(ProjectID?.none)
-                        ForEach(catalog.projects) { project in
-                            Text(project.name).tag(Optional(project.id))
+                    // Not one switch for the section: Hide has to work while the save runs.
+                    Group {
+                        Picker("Project", selection: field(\.projectID)) {
+                            Text("Choose").tag(ProjectID?.none)
+                            ForEach(catalog.projects) { project in
+                                Text(project.name).tag(Optional(project.id))
+                            }
                         }
-                    }
-                    .accessibilityIdentifier("draft-project")
-                    fieldError(for: [.missingProject, .unknownProject])
+                        .accessibilityIdentifier("draft-project")
+                        fieldError(for: [.missingProject, .unknownProject])
 
-                    TextField("Key", text: field(\.key))
-                        .font(.body.monospaced())
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focus, equals: .key)
-                        .submitLabel(.next)
-                        .onSubmit { focus = .value }
-                        .accessibilityIdentifier("draft-key")
-                    fieldError(for: [.emptyKey])
-                    sameSecretNotice
+                        TextField("Key", text: field(\.key))
+                            .font(.body.monospaced())
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focus, equals: .key)
+                            .submitLabel(.next)
+                            .onSubmit { focus = .value }
+                            .accessibilityIdentifier("draft-key")
+                        fieldError(for: [.emptyKey])
+                        sameSecretNotice
+                    }
+                    .frozen(model.isSaving, focus: $focus)
 
                     ValueField(
                         label: "Value", identifier: "draft-value", text: field(\.value),
-                        isHidden: field(\.isValueHidden), onCopy: model.copyTyped, focus: $focus, field: .value
+                        isHidden: isValueHidden, isFrozen: model.isSaving, onCopy: model.copyTyped,
+                        focus: $focus, field: .value
                     )
                     fieldError(for: [.emptyValue])
 
@@ -49,8 +59,8 @@ struct CreateSecretView: View {
                         .focused($focus, equals: .note)
                         .privacySensitive()
                         .accessibilityIdentifier("draft-note")
+                        .frozen(model.isSaving, focus: $focus)
                 }
-                .frozen(model.isSaving, focus: $focus)
 
                 if let failure = model.draft.failure {
                     Section {

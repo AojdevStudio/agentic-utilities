@@ -450,6 +450,8 @@ extension SessionPhase {
     }
 
     func cancelCreate() {
+        // Save by keyboard can start while the question about typed text is still open.
+        guard !isSaving else { return }
         draft = Draft()
         sheet = nil
     }

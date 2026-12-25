@@ -282,3 +282,21 @@ fn a_read_about_another_secret_stops_the_write() {
         "a write was sent"
     );
 }
+
+/// The read used up the shared time, so nothing was written and nothing is unknown.
+#[test]
+fn a_read_that_takes_too_long_stops_the_write() {
+    let cloud = unlocked(Duration::from_millis(300));
+    cloud.mount(
+        "GET",
+        &secret_route(),
+        found().set_delay(Duration::from_secs(1)),
+    );
+    for request in [update_request(), delete_request()] {
+        assert_eq!(code(&cloud.call(request)), Some("network"));
+    }
+    assert!(
+        api(&cloud).iter().all(|call| call.starts_with("GET")),
+        "a write was sent"
+    );
+}

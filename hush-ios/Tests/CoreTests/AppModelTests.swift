@@ -305,6 +305,33 @@ import UIKit
         #expect(model.draft == Draft())
     }
 
+    /// Save was tapped while a refresh ran, and then the app went away. Nothing was sent, so the form comes back.
+    @Test func anAddThatNeverLeftComesBackAfterTheUnlock() async throws {
+        let (sent, gate) = (Gate(), Gate())
+        let lists = OSAllocatedUnfairLock(initialState: 0)
+        let backend = FakeBackend { request in
+            if request.isCatalog, lists.withLock({ $0 += 1; return $0 }) == 2 { await sent.open(); await gate.wait() }
+            return standardReply(request)
+        }
+        let (model, _) = try await modelWhileAdding(backend: backend)
+        let refresh = Task { await model.refresh() }
+        await sent.wait()
+        let save = Task { await model.saveDraft() }
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(model.isSaving)
+        model.enterBackground()
+        await gate.open()
+        _ = await refresh.value
+        await save.value
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(model.sheet == .create)
+        #expect(model.draft.key == "HALF_TYPED")
+        #expect(!model.isSaving)
+        #expect(model.store.pendingCreate == nil)
+        #expect(backend.createCount == 0)
+    }
+
     /// The project can disappear while the app is away. The rest of the form stays, and it asks again.
     @Test func aMissingProjectIsAskedForAgain() async throws {
         let removed = OSAllocatedUnfairLock(initialState: false)

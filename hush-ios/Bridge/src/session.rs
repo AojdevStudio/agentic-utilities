@@ -330,3 +330,16 @@ fn detail(secret: SecretResponse) -> SecretDetail {
         revision: revision_date.to_rfc3339(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A write that would start at or after the deadline is not sent.
+    #[test]
+    fn a_write_starts_only_before_the_deadline() {
+        let now = Instant::now();
+        assert_eq!(Session::in_time(now + Duration::from_secs(5)), Ok(()));
+        assert_eq!(Session::in_time(now), Err(ErrorCode::Network));
+    }
+}

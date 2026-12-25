@@ -317,6 +317,9 @@ extension SessionPhase {
         connectFailure = nil
     }
 
+    /// A save that still waits for an earlier request has not left, so its form comes back after the unlock.
+    private var isDraftUnsent: Bool { sheet == .create && (!isSaving || store.pendingCreate == nil) }
+
     /// Nil while locked. A save that already left is not unfinished: its result is unknown, and
     /// `pendingCreate` tracks it.
     private var currentWork: Unfinished? {
@@ -330,7 +333,7 @@ extension SessionPhase {
         let unknownDelete = sentDelete ?? deleteProblem.flatMap { $0.failure == nil ? $0.secret : nil }
         let unknownProject = sentProject?.naming ?? checkedProject ?? projectProblem.flatMap { $0.reason == .unconfirmed ? $0.naming : nil }
         return Unfinished(
-            vault: store.vaultIdentity, draft: sheet == .create && !isSaving ? draft : nil, edit: editing, delete: unknownDelete,
+            vault: store.vaultIdentity, draft: isDraftUnsent ? draft : nil, edit: editing, delete: unknownDelete,
             project: unknownProject, selection: selection
         )
     }

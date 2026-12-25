@@ -170,6 +170,29 @@ import Testing
         #expect(deletes.withLock { $0 } == 0)
     }
 
+    /// The add waited behind a list that brought the same key in. It never left, so nothing is pending.
+    @Test func anAddThatStillWaitsIsNoAttemptYet() async throws {
+        let (sent, gate) = (Gate(), Gate())
+        let creates = OSAllocatedUnfairLock(initialState: 0)
+        let (store, _) = try await unlocked { request in
+            if case .read = request { await sent.open(); await gate.wait() }
+            if case .create = request { creates.withLock { $0 += 1 } }
+            return standardReply(request)
+        }
+        let read = Task { try? await store.read(Fixture.stripe.id) }
+        await sent.wait()
+        let draft = try NewSecret(key: "NEW", value: "v", note: nil, projectID: Fixture.cafe.id, in: Fixture.catalog)
+        let create = Task { await store.create(draft) }
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(store.pendingCreate == nil)
+        store.lock()
+        #expect(await create.value == .rejected(.locked))
+        #expect(store.pendingCreate == nil)
+        await gate.open()
+        _ = await read.value
+        #expect(creates.withLock { $0 } == 0)
+    }
+
     /// A delete compares the bytes of the key, so the row must hold them.
     @Test func aReadBringsAnotherSpellingOfAKeyIntoTheList() async throws {
         let old = SecretSummary(id: Fixture.stripe.id, key: "caf\u{e9}", projectIDs: [Fixture.cafe.id])

@@ -121,12 +121,13 @@ import Observation
 
     func create(_ draft: NewSecret) async -> CreateOutcome {
         guard pendingCreate == nil else { return .rejected(.createPending) }
-        guard case .unlocked(let catalog) = phase, let connection, let vaultIdentity else {
-            return .rejected(.locked)
-        }
+        guard let (connection, started, turns) = try? await nextTurn() else { return .rejected(.locked) }
+        defer { turns.end() }
+        // From here on it leaves at once, so the attempt starts with the list as it is now.
+        guard pendingCreate == nil else { return .rejected(.createPending) }
+        guard let catalog = phase.catalog, let vaultIdentity else { return .rejected(.locked) }
         guard catalog.project(draft.projectID) != nil else { return .rejected(.invalidInput) }
 
-        let started = generation
         let attempt = CreateAttempt(
             id: UUID(), key: draft.key, projectID: draft.projectID,
             priorIDs: Set(catalog.secrets.map(\.id)), startedAt: .now, vaultIdentity: vaultIdentity
@@ -136,10 +137,6 @@ import Observation
         canAcknowledgePendingCreate = false
         defer { if pendingCreate?.id == attempt.id { pendingCreateSettled = true } }
 
-        let turns = turns
-        await turns.take()
-        defer { turns.end() }
-        guard started == generation else { return .unconfirmed(attempt) }
         do {
             let reply = try await connection.send(.create(draft))
             guard started == generation else { return .unconfirmed(attempt) }

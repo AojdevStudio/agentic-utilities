@@ -217,6 +217,19 @@ import UIKit
         #expect(model.copying == nil)
     }
 
+    /// A failure stays until it was read. One that still waits behind a form is out of date.
+    @Test func aFailureOnScreenStaysWhenSomethingElseIsCopied() async {
+        for isOpen in [false, true] {
+            let model = await openModel { _ in Reply.error("network") }
+            if isOpen { model.openCreate() }
+            await model.copyValue(of: Fixture.stripe.id)
+            #expect(model.copyProblem != nil)
+            pasteboard.string = "from another app"
+            model.enterForeground()
+            #expect((model.copyProblem == nil) == isOpen)
+        }
+    }
+
     @Test func theCopiedMarkGoesAwayWithoutANotice() async throws {
         let model = await openModel()
         await model.copyValue(of: Fixture.stripe.id)

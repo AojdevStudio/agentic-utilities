@@ -58,9 +58,10 @@ extension AppModel {
     }
 
     /// The pasteboard may hold something else now, also from the Copy menu of iOS or another app, which do not
-    /// come through here. A copy that waits, or failed, is over then. "Copied" goes away with its value.
+    /// come through here. A copy that waits, or a failure nobody saw yet, is over then. "Copied" goes away
+    /// with its value.
     func clipboardChanged() {
-        if copying != nil || copyProblem != nil, clipboard.changeCount != copyStartedAt { hideCopied() }
+        if copying != nil || copyProblem != nil && listAlert != .copy, clipboard.changeCount != copyStartedAt { hideCopied() }
         if copiedSecret != nil, !clipboard.holdsOurs { copiedSecret = nil }
     }
 

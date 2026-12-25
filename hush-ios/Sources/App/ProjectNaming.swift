@@ -43,7 +43,7 @@ struct ProjectProblem: Equatable {
         case .failure(let failure): failure.message(in: .vault)
         case .unconfirmed: "\(naming.name) may or may not be saved. Refresh to see if it is there."
         case .sameName: "There is already a project with this name. Use another name."
-        case .longName: "A project name can have \(SecretLimits.key.characters) characters, or fewer with accents or emoji."
+        case .longName: "A project name can have \(SecretLimits.key.characters.formatted()) characters, fewer with accents, emoji or other alphabets."
         }
     }
 }
@@ -69,6 +69,7 @@ extension AppModel {
         // An Edit that still waits for its secret gives way to what the person opened since.
         editRequest = nil
         projectNaming = naming
+        projectNamingSheet = sheetGeneration
         isNamingProject = true
     }
 
@@ -76,23 +77,16 @@ extension AppModel {
     func saveProject() async {
         guard sentProject == nil, var naming = projectNaming, let catalog = store.phase.catalog else { return }
         projectNaming = nil
-        // The form can close between the tap on Save and here. Its answer belongs to the list then.
-        if sheet == nil { naming.place = .list }
         naming.name = naming.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !naming.name.isEmpty, naming.id.flatMap({ catalog.project($0)?.name }) != naming.name else { return }
-        guard SecretLimits.key.fits(naming.name) else {
-            projectProblem = ProjectProblem(naming: naming, reason: .longName)
-            return
-        }
+        // The form can close between the tap on Save and here, so this counts from the question on.
+        let sent = SentProject(naming: naming, sheet: projectNamingSheet)
+        guard SecretLimits.key.fits(naming.name) else { return showProjectProblem(.longName, of: sent) }
         let isTaken = catalog.projects.contains {
             $0.id != naming.id && $0.name.localizedCaseInsensitiveCompare(naming.name) == .orderedSame
         }
-        guard !isTaken else {
-            projectProblem = ProjectProblem(naming: naming, reason: .sameName)
-            return
-        }
+        guard !isTaken else { return showProjectProblem(.sameName, of: sent) }
         let started = epoch
-        let sent = SentProject(naming: naming, sheet: sheetGeneration)
         sentProject = sent
         let outcome = await store.saveProject(ProjectEdit(id: naming.id, name: naming.name))
         guard started == epoch else {

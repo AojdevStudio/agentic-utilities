@@ -142,6 +142,8 @@ extension SessionPhase {
     }
     /// Bumped when a sheet opens or closes, so an answer knows whether its form is still the open one.
     @ObservationIgnored private(set) var sheetGeneration: UInt64 = 0
+    /// The `sheetGeneration` that the question for a project name was asked in.
+    @ObservationIgnored var projectNamingSheet: UInt64 = 0
     var draft = Draft()
     var isSaving = false
     var edit: EditDraft?
@@ -540,11 +542,11 @@ extension SessionPhase {
         copiedNotice = Task { [weak self, lifetime = clipboard.lifetime] in
             let end = ContinuousClock.now + lifetime
             // iOS says nothing when another app beside Hush, or another device, copies. So look every second.
-            while !Task.isCancelled, ContinuousClock.now < end {
+            while !Task.isCancelled, self?.copiedSecret == id, ContinuousClock.now < end {
                 self?.clipboardChanged()
                 try? await Task.sleep(for: min(.seconds(1), end - ContinuousClock.now))
             }
-            if !Task.isCancelled { self?.copiedSecret = nil }
+            if !Task.isCancelled, self?.copiedSecret == id { self?.copiedSecret = nil }
         }
     }
 

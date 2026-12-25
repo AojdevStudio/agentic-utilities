@@ -198,6 +198,14 @@ import Testing
         await model.saveProject()
         #expect(model.projectProblem?.reason == .sameName)
         #expect(model.projectProblem?.naming.place == .list)
+        model.projectProblem = nil
+        // Another form does not take over the question of the one before it.
+        model.openCreate()
+        model.nameProject(ProjectNaming(place: .add, name: Fixture.infra.name))
+        model.sheet = nil
+        model.openCreate()
+        await model.saveProject()
+        #expect(model.projectProblem?.naming.place == .list)
     }
 
     /// An edit that comes back after a lock can end before its sheet was ever on screen.

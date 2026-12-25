@@ -66,12 +66,16 @@ struct SecretListView: View {
         if pinned.isEmpty {
             Section { rowList(rows, sharedKeys: sharedKeys) }
         } else {
-            Section("Pinned") { rowList(pinned, sharedKeys: sharedKeys) }
+            Section { rowList(pinned, sharedKeys: sharedKeys) } header: { header("Pinned") }
             let others = rows.filter { !model.isPinned($0.id) }
             if !others.isEmpty {
-                Section("Other secrets") { rowList(others, sharedKeys: sharedKeys) }
+                Section { rowList(others, sharedKeys: sharedKeys) } header: { header("Other secrets") }
             }
         }
+    }
+
+    private func header(_ title: LocalizedStringKey) -> some View {
+        Text(title).foregroundStyle(Color.hushSecondary)
     }
 
     private func rowList(_ rows: [SecretSummary], sharedKeys: Set<String>) -> some View {
@@ -84,16 +88,18 @@ struct SecretListView: View {
             Group {
                 if selectsInPlace {
                     row.tag(secret.id)
+                        .environment(\.backgroundProminence, .standard)
+                        .listRowBackground(model.selection == secret.id ? Color.hushSelection : Color.hushBackground)
                 } else {
                     // The copy button takes the place of the arrow.
                     NavigationLink(value: secret.id) { row }.navigationLinkIndicatorVisibility(.hidden)
                 }
             }
-            .swipeActions(edge: .leading) { pinButton(secret).tint(.hushTint) }
+            .swipeActions(edge: .leading) { pinButton(secret).tint(.hushFill) }
             .swipeActions(edge: .trailing) {
                 // No destructive role: it removes the row before the question is answered.
-                deleteButton(secret).tint(.red)
-                editButton(secret).tint(.hushTint)
+                deleteButton(secret).tint(.hushDangerFill)
+                editButton(secret).tint(.hushFill)
             }
             .contextMenu {
                 Button { Task { await model.copyValue(of: secret.id) } } label: { Label("Copy value", systemImage: "doc.on.doc") }
@@ -134,7 +140,7 @@ struct SecretListView: View {
                 } description: {
                     Text("Your access token cannot open any project yet. In Bitwarden, give its machine account access to one, then refresh. Or make a new project here.")
                 } actions: {
-                    Button("Refresh") { Task { await model.refresh() } }.buttonStyle(.borderedProminent)
+                    Button("Refresh") { Task { await model.refresh() } }.hushFilledButton()
                         .disabled(model.isRefreshing)
                     NewProjectButton(model: model)
                 }
@@ -142,7 +148,7 @@ struct SecretListView: View {
                 ContentUnavailableView {
                     Label("No secrets", systemImage: "key")
                 } actions: {
-                    Button("Add secret") { model.openCreate() }.buttonStyle(.borderedProminent)
+                    Button("Add secret") { model.openCreate() }.hushFilledButton()
                 }
             }
         }
@@ -188,7 +194,7 @@ struct SecretListView: View {
             Spacer()
             Text(status(count: count))
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.hushSecondary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .accessibilityIdentifier("list-status")
@@ -281,6 +287,8 @@ struct SecretRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(secret.key)
                 .font(.body.monospaced())
+                // Not `.primary`: a selected row turns that white.
+                .foregroundStyle(Color(uiColor: .label))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 .truncationMode(.middle)
             HStack(spacing: 8) {
@@ -292,7 +300,7 @@ struct SecretRow: View {
                 }
             }
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.hushSecondary)
             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         }
         .padding(.vertical, 2)

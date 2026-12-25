@@ -493,6 +493,7 @@ import XCTest
         nameProject("Rename project", " two")
         let renamed = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Website two'")).firstMatch
         XCTAssertTrue(renamed.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.alerts.firstMatch.exists, "a failure names the project too")
         attachScreenshot("project-renamed")
     }
 
@@ -624,6 +625,62 @@ import XCTest
         XCTAssertTrue(region.waitForExistence(timeout: patience))
         XCTAssertTrue(region.label.contains("United States"))
         XCTAssertFalse(region.label.contains("Europe"))
+    }
+
+    /// The sheet with the switch must change too, not only the screen behind it.
+    func testDarkModeChangesTheOpenSettings() {
+        launch("saved")
+        unlock()
+        app.buttons["settings-button"].tap()
+        let version = element("settings-version")
+        XCTAssertTrue(version.waitForExistence(timeout: patience))
+        let dark = app.switches["settings-dark-mode"].firstMatch
+        for isDark in [false, true, false] {
+            // The switch itself sits at the end of its row.
+            if (dark.value as? String == "1") != isDark {
+                dark.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            }
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
+                MainActor.assumeIsolated {
+                    let light = brightness(of: version)
+                    return (dark.value as? String == "1") == isDark && (isDark ? light < 0.4 : light > 0.6)
+                }
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: patience), .completed, "dark: \(isDark)")
+        }
+    }
+
+    /// The project that was tapped in the sidebar of an iPad. iOS fills it with the accent and writes in white.
+    func testTheChosenProjectCanBeRead() throws {
+        for mode in ["YES", "NO"] {
+            app.launchArguments = ["-appearance.darkMode", mode]
+            launch("saved")
+            unlock()
+            try XCTSkipIf(app.buttons["project-filter"].exists, "an iPhone has a menu instead")
+            // On iOS 26 the first element with that name is the picture, which takes no tap.
+            let project = app.staticTexts.matching(identifier: "sidebar-project").firstMatch
+            // A wide iPad shows the sidebar already.
+            if !project.exists { app.buttons["Show Sidebar"].firstMatch.tap() }
+            XCTAssertTrue(project.waitForExistence(timeout: patience))
+            project.tap()
+            XCTAssertTrue(app.navigationBars.staticTexts["Example Alpha"].firstMatch.waitForExistence(timeout: patience))
+            attachScreenshot("sidebar-chosen-\(mode == "YES" ? "dark" : "light")")
+            let light = brightness(of: project)
+            XCTAssertTrue(mode == "YES" ? light < 0.4 : light > 0.7, "dark: \(mode), \(light)")
+            app.terminate()
+        }
+    }
+
+    /// From 0, black, to 1, white. The mean over the whole element. Without a picture it is neither.
+    private func brightness(of element: XCUIElement) -> CGFloat {
+        guard element.exists, !element.frame.isEmpty else { return .nan }
+        let image = element.screenshot().image
+        let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        guard let context, let cgImage = image.cgImage, let pixel = context.data?.assumingMemoryBound(to: UInt8.self) else { return .nan }
+        context.interpolationQuality = .medium
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (CGFloat(pixel[0]) + CGFloat(pixel[1]) + CGFloat(pixel[2])) / 765
     }
 
     /// Settings shows the live vault region, opens the bundled notices, and Lock now returns to the lock screen.

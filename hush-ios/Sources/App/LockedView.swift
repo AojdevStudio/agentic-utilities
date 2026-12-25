@@ -15,7 +15,7 @@ struct LockedView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         HushWordmark()
-                        Text("Locked").foregroundStyle(.secondary)
+                        Text("Locked").foregroundStyle(Color.hushSecondary)
                     }
                     .listRowBackground(Color.clear)
                     // The section clips its rows to a rounded shape. The side insets keep the text clear of it.
@@ -32,7 +32,7 @@ struct LockedView: View {
                         )
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .hushFilledButton()
                     .disabled(isUnlocking)
                     .keyboardShortcut(.defaultAction)
                     .listRowBackground(Color.clear)
@@ -56,6 +56,7 @@ struct LockedView: View {
                         .disabled(isUnlocking)
                         .accessibilityIdentifier("replace-token-button")
                     Button("Forget saved token", role: .destructive) { confirmingForget = true }
+                        .foregroundStyle(isUnlocking ? Color.hushSecondary : Color.hushDanger)
                         .disabled(isUnlocking)
                         .accessibilityIdentifier("forget-button")
                 }

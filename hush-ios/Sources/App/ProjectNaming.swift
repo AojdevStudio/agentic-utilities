@@ -192,6 +192,13 @@ struct ProjectPicker: View {
     /// What no project is called. Nil when a project must be picked, except before the first pick.
     let noneLabel: String?
     @Binding var selection: ProjectID?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Side by side, both texts would break inside a word at the largest sizes.
+    private var layout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))
+    }
 
     private var name: String {
         if model.isFormWaitingForProject { return "Saving" }
@@ -213,12 +220,15 @@ struct ProjectPicker: View {
             }
             .disabled(model.isProjectBusy)
         } label: {
-            HStack(spacing: 6) {
+            layout {
                 Text("Project").foregroundStyle(Color.primary)
-                Spacer()
-                Text(name).multilineTextAlignment(.trailing)
-                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                if !typeSize.isAccessibilitySize { Spacer() }
+                HStack(spacing: 6) {
+                    Text(name).multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                    Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
         }
         .disabled(model.isFormWaitingForProject)

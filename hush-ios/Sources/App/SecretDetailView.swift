@@ -50,7 +50,7 @@ struct SecretDetailView: View {
         default:
             List {
                 Text("Loading")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.hushSecondary)
                     .accessibilityIdentifier("detail-loading")
             }
         }
@@ -72,13 +72,15 @@ private struct DetailFields: View {
                 LabeledContent("Key") {
                     Text(detail.key)
                         .font(.body.monospaced())
+                        .foregroundStyle(Color.hushSecondary)
                         .accessibilityIdentifier("detail-key")
                 }
                 .contextMenu { copyMenu("Copy key", detail.key) }
-                LabeledContent("Project", value: projectName)
+                LabeledContent("Project") { Text(projectName).foregroundStyle(Color.hushSecondary) }
                 LabeledContent("ID") {
                     Text(detail.id.fullText)
                         .font(.footnote.monospaced())
+                        .foregroundStyle(Color.hushSecondary)
                         .accessibilityIdentifier("detail-id")
                 }
                 .contextMenu { copyMenu("Copy ID", detail.id.fullText) }
@@ -91,7 +93,7 @@ private struct DetailFields: View {
                     if model.copiedSecret == detail.id {
                         Text("Copied. Clears in 30 seconds.")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.hushSecondary)
                             .accessibilityIdentifier("copied-status")
                     }
                 }
@@ -110,7 +112,7 @@ private struct DetailFields: View {
                         }
                     }
                     if detail.note.isEmpty {
-                        Text("No note").foregroundStyle(.secondary)
+                        Text("No note").foregroundStyle(Color.hushSecondary)
                     } else {
                         Text(detail.note)
                             .textSelection(.enabled)
@@ -122,6 +124,7 @@ private struct DetailFields: View {
 
             Section {
                 Button(model.isDeleting ? "Deleting" : "Delete secret", role: .destructive) { model.askToDelete(detail.id) }
+                    .foregroundStyle(model.isDeleting ? Color.hushSecondary : Color.hushDanger)
                     .disabled(model.isDeleting)
                     .accessibilityIdentifier("delete-button")
             }

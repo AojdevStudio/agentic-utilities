@@ -68,7 +68,7 @@ struct FailureMessage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(failure.message(in: context), systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.red)
+                .foregroundStyle(Color.hushDanger)
             if failure.needsSystemSettings, let url = URL(string: UIApplication.openSettingsURLString) {
                 Button("Open Settings") { openURL(url) }
             }

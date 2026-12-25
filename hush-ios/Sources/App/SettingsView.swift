@@ -18,13 +18,14 @@ struct SettingsView: View {
             Form {
                 Section {
                     if let region = model.store.vaultIdentity?.region {
-                        LabeledContent("Region", value: region.name)
+                        LabeledContent("Region") { Text(region.name).foregroundStyle(Color.hushSecondary) }
                             .accessibilityIdentifier("settings-region")
                     }
                     if let organization = model.store.vaultIdentity?.organizationID {
                         LabeledContent("Organization") {
                             Text(organization.uuidString.lowercased())
                                 .font(.footnote.monospaced())
+                                .foregroundStyle(Color.hushSecondary)
                                 .accessibilityIdentifier("settings-organization")
                         }
                         .contextMenu {
@@ -37,6 +38,7 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings-dark-mode")
                 } footer: {
                     Text("Copied values stay on this device and clear after 30 seconds.")
+                        .foregroundStyle(Color.hushSecondary)
                 }
 
                 Section {
@@ -45,7 +47,7 @@ struct SettingsView: View {
                             .foregroundStyle(.primary)
                     }
                     .accessibilityIdentifier("settings-notices")
-                    LabeledContent("Version", value: Self.version)
+                    LabeledContent("Version") { Text(Self.version).foregroundStyle(Color.hushSecondary) }
                         .accessibilityIdentifier("settings-version")
                 }
 
@@ -53,6 +55,7 @@ struct SettingsView: View {
                     Button("Lock now") { model.lock() }
                         .accessibilityIdentifier("settings-lock")
                     Button("Forget saved token", role: .destructive) { confirmingForget = true }
+                        .foregroundStyle(Color.hushDanger)
                         .accessibilityIdentifier("settings-forget")
                 }
             }
@@ -70,5 +73,7 @@ struct SettingsView: View {
                 Text("Hush locks and deletes the token from this device. Secrets in Bitwarden do not change.")
             }
         }
+        // A sheet that is open does not follow the window behind it.
+        .preferredColorScheme(darkMode ? .dark : .light)
     }
 }

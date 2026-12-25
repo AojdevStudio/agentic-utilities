@@ -2,6 +2,7 @@ import SwiftUI
 
 /// First run, and replacing a saved token. Takes a machine account access token and a region.
 struct ConnectView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var model: AppModel
     @AppStorage(AppearanceKey.region) private var savedRegion: Region = .us
     @State private var region: Region = .us
@@ -18,19 +19,21 @@ struct ConnectView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HushWordmark()
                         Text(model.isReplacingToken ? "Replace the saved access token." : "Connect to Bitwarden Secrets Manager.")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.hushSecondary)
                     }
                     .listRowBackground(Color.clear)
                     // The section clips its rows to a rounded shape. The side insets keep the text clear of it.
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                 }
 
-                Section("Where to get the token") {
+                Section {
                     step(1, "In Bitwarden Secrets Manager, open Machine accounts and pick one, or make a new one.")
                     step(2, "Give it access to your projects. Can read, write lets Hush add and change secrets.")
                     step(3, "Under Access tokens, create one and copy it.")
                     Link(destination: region.webVault) { Label("Open Bitwarden", systemImage: "arrow.up.right.square") }
                         .accessibilityIdentifier("open-bitwarden")
+                } header: {
+                    Text("Where to get the token").foregroundStyle(Color.hushSecondary)
                 }
 
                 Section {
@@ -51,18 +54,21 @@ struct ConnectView: View {
                         model.tokenDraft = first.trimmingCharacters(in: .whitespacesAndNewlines)
                     }
                     .buttonBorderShape(.capsule)
-                    .tint(.hushTint)
+                    .tint(.hushFill)
                     .disabled(model.isConnecting)
                     .accessibilityIdentifier("token-paste")
-                    Picker("Region", selection: $region) {
-                        ForEach(Region.allCases, id: \.self) { region in
-                            Text(region.name).tag(region)
+                    if typeSize.isAccessibilitySize {
+                        // Side by side, the name of the region is cut off at the largest sizes.
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Region").accessibilityHidden(true)
+                            regionPicker.labelsHidden().accessibilityLabel("Region").accessibilityValue(region.name)
                         }
+                    } else {
+                        regionPicker
                     }
-                    .disabled(model.isConnecting)
-                    .accessibilityIdentifier("region-picker")
                 } footer: {
                     Text("Not your password or a personal API key. Hush keeps the token in this device's Keychain behind Face ID or your passcode.")
+                        .foregroundStyle(Color.hushSecondary)
                 }
 
                 Section {
@@ -70,7 +76,7 @@ struct ConnectView: View {
                         Text(model.isConnecting ? "Connecting" : "Connect")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .hushFilledButton()
                     .disabled(!canConnect)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
@@ -102,9 +108,19 @@ struct ConnectView: View {
         }
     }
 
+    private var regionPicker: some View {
+        Picker("Region", selection: $region) {
+            ForEach(Region.allCases, id: \.self) { region in
+                Text(region.name).tag(region)
+            }
+        }
+        .disabled(model.isConnecting)
+        .accessibilityIdentifier("region-picker")
+    }
+
     private func step(_ number: Int, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(number).").foregroundStyle(.secondary).monospacedDigit()
+            Text("\(number).").foregroundStyle(Color.hushSecondary).monospacedDigit()
             Text(text)
         }
         .font(.callout)

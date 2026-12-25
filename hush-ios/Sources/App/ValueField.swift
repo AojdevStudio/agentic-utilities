@@ -23,10 +23,10 @@ struct ValueField<Field: Hashable>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(label).font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(label).font(.footnote).foregroundStyle(Color.hushSecondary).accessibilityHidden(true)
             if isHidden {
                 Text(hiddenSummary)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.hushSecondary)
                     .accessibilityIdentifier("\(identifier)-hidden")
             } else {
                 // Typing ends the generated value, so its controls cannot overwrite typed text.
@@ -56,7 +56,7 @@ struct ValueField<Field: Hashable>: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("This value starts or ends with a space or a line break.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.hushSecondary)
                 Button("Remove it") { text = clean }
                     .buttonStyle(.borderless)
                     .accessibilityIdentifier("\(identifier)-clean")
@@ -76,19 +76,17 @@ struct ValueField<Field: Hashable>: View {
         }
         .buttonBorderShape(.capsule)
         .labelStyle(.titleOnly)
-        .tint(.hushTint)
+        .tint(.hushFill)
         .disabled(isFrozen)
         .accessibilityIdentifier("\(identifier)-paste")
-        Group {
-            Button("Generate") { generate(recipe ?? ValueRecipe()) }
-                .disabled(isFrozen)
-                .accessibilityIdentifier("\(identifier)-generate")
-            Button(isHidden ? "Show" : "Hide") { isHidden.toggle() }
-                .disabled(text.isEmpty && !isHidden)
-                .accessibilityIdentifier("\(identifier)-hide")
-        }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
+        Button("Generate") { generate(recipe ?? ValueRecipe()) }
+            .hushQuietButton()
+            .disabled(isFrozen)
+            .accessibilityIdentifier("\(identifier)-generate")
+        Button(isHidden ? "Show" : "Hide") { isHidden.toggle() }
+            .hushQuietButton()
+            .disabled(text.isEmpty && !isHidden)
+            .accessibilityIdentifier("\(identifier)-hide")
     }
 
     @ViewBuilder

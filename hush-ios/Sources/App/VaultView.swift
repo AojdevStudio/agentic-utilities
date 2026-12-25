@@ -82,16 +82,28 @@ private struct ProjectSidebar: View {
         )
     }
 
+    /// With its own colors. After a tap iOS writes in white, for a row that is filled with the accent.
+    private func row(_ title: String, _ icon: String, _ item: Item) -> some View {
+        Label {
+            Text(title).foregroundStyle(Color(uiColor: .label))
+        } icon: {
+            Image(systemName: icon).foregroundStyle(Color.hushTint).accessibilityHidden(true)
+        }
+        .environment(\.backgroundProminence, .standard)
+        .tag(item)
+    }
+
     var body: some View {
         List(selection: selection) {
-            Label("All secrets", systemImage: "tray.full").tag(Item.all)
+            row("All secrets", "tray.full", .all)
             ForEach(catalog.projects) { project in
-                Label(project.name, systemImage: "folder")
-                    .tag(Item.project(project.id))
+                row(project.name, "folder", .project(project.id))
                     .accessibilityIdentifier("sidebar-project")
                     .contextMenu { RenameProjectButton(model: model, project: project) }
             }
         }
+        // Fills the row that was tapped last. A background of our own would bring up a square frame.
+        .tint(.hushSelection)
         .navigationTitle("Hush")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { NewProjectButton(model: model) } }
     }

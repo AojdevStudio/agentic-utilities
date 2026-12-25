@@ -17,6 +17,12 @@ import UniformTypeIdentifiers
         self.lifetime = lifetime
     }
 
+    /// Changes with every copy, also one by the Copy menu of iOS or by another app.
+    var changeCount: Int { pasteboard.changeCount }
+
+    /// False as soon as anything else was copied.
+    var holdsOurs: Bool { ownedChangeCount == pasteboard.changeCount }
+
     func copy(_ value: String) {
         pasteboard.setItems(
             [[UTType.utf8PlainText.identifier: value]],

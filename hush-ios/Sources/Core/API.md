@@ -154,6 +154,8 @@ Raw bridge, SDK, and Keychain errors never reach the views. A malformed bridge r
     func copy(_ value: String)   // localOnly: true, expirationDate: now + lifetime
     func copyPlain(_ text: String)   // a key or an ID: no expiry, and a lock leaves it
     func clearIfOwned()          // clears only if nothing else was copied since
+    var holdsOurs: Bool          // false as soon as anything else was copied
+    var changeCount: Int         // changes with every copy, also by iOS or another app
 }
 ```
 

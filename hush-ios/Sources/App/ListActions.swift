@@ -14,13 +14,14 @@ extension AppModel {
     /// The last copy wins, also over one from another screen.
     func copyValue(of id: SecretID) async {
         guard copying != id, sentDelete?.id != id, let secret = store.phase.catalog?.secret(id) else { return }
-        if case .loaded(let current) = detail, current.id == id { return copy(current) }
         copyGeneration &+= 1
-        let request = copyGeneration
+        // The Copy menu of iOS does not come through here, so the pasteboard itself is asked too.
+        let (request, seen) = (copyGeneration, clipboard.changeCount)
         copying = id
         do throws(VaultFailure) {
             let fetched = try await store.read(id)
             guard request == copyGeneration else { return }
+            guard seen == clipboard.changeCount else { return copying = nil }
             copy(fetched)
         } catch {
             guard request == copyGeneration else { return }
@@ -51,6 +52,11 @@ extension AppModel {
     func copyNote(_ note: String) {
         hideCopied()
         clipboard.copy(note)
+    }
+
+    /// Something changed the pasteboard. "Copied" goes away when it holds something else now.
+    func clipboardChanged() {
+        if copiedSecret != nil, !clipboard.holdsOurs { copiedSecret = nil }
     }
 
     // MARK: Pins

@@ -110,7 +110,7 @@ extension SessionPhase {
     }
     var detail: DetailState = .idle
     var isRevealed = false
-    private(set) var copiedSecret: SecretID?
+    var copiedSecret: SecretID?
     /// A copy from the list that waits for its value.
     var copying: SecretID?
     /// Bumped by every copy and by a lock, so a value that arrives later is dropped.
@@ -217,6 +217,8 @@ extension SessionPhase {
 
     func restore() async {
         await store.restore()
+        // The app can stop after Forget deleted the token and before the pins were gone.
+        if store.phase == .disconnected { pins = [] }
         hasRestored = true
         await unlockByItself()
     }
@@ -390,6 +392,7 @@ extension SessionPhase {
     func enterForeground() {
         isActive = true
         clipboard.reclaim()
+        clipboardChanged()
     }
 
     /// Drops everything that came from an unlocked session. Also called when the store locks itself.
@@ -479,7 +482,7 @@ extension SessionPhase {
             guard request == detailGeneration, selection == old.id, sheet == nil, error == .missing else { return }
             detail = .failed(old.id, error)
             isRevealed = false
-            copiedSecret = nil
+            if copiedSecret == old.id { copiedSecret = nil }
         }
     }
 
@@ -488,7 +491,8 @@ extension SessionPhase {
         detailGeneration &+= 1
         detail = .loaded(fetched)
         isRevealed = false
-        copiedSecret = nil
+        // The copy is of the version before. Another row keeps its mark.
+        if copiedSecret == fetched.id { copiedSecret = nil }
     }
 
     /// Fetches the selected secret on demand. Skips the fetch when it is already on screen.
@@ -518,10 +522,12 @@ extension SessionPhase {
         await loadDetail(id)
     }
 
-    /// Something else is on the pasteboard now, or will be. A copy that still waits is dropped.
+    /// Something else is on the pasteboard now, or will be. A copy that still waits is dropped, and so is
+    /// the failure of an older one.
     func hideCopied() {
         copyGeneration &+= 1
         copying = nil
+        copyProblem = nil
         copiedNotice?.cancel()
         copiedSecret = nil
     }

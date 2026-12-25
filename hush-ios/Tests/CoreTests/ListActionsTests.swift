@@ -143,6 +143,81 @@ import UIKit
         #expect(pasteboard.string == Fixture.stripeDetail.value)
     }
 
+    /// The Copy menu of iOS writes to the pasteboard without Hush. What the person took last stays.
+    @Test func aSlowCopyDoesNotReplaceACopyByTheSystem() async {
+        let (sent, gate) = (Gate(), Gate())
+        let model = await openModel { _ in
+            await sent.open(); await gate.wait()
+            return Reply.detail(Fixture.stripeDetail)
+        }
+        async let copy: Void = model.copyValue(of: Fixture.stripe.id)
+        await sent.wait()
+        pasteboard.string = "selected text"
+        await gate.open()
+        await copy
+        #expect(pasteboard.string == "selected text")
+        #expect(model.copiedSecret == nil)
+        #expect(model.copying == nil)
+        #expect(model.copyProblem == nil)
+    }
+
+    @Test func theCopiedMarkFollowsThePasteboard() async {
+        let model = await openModel()
+        await model.copyValue(of: Fixture.stripe.id)
+        model.clipboardChanged()
+        #expect(model.copiedSecret == Fixture.stripe.id)
+        pasteboard.string = "something else"
+        model.clipboardChanged()
+        #expect(model.copiedSecret == nil)
+        #expect(pasteboard.string == "something else")
+    }
+
+    /// The open secret can be older than the vault, so its row reads it again like every other row.
+    @Test func aRowCopyOfTheOpenSecretTakesTheCurrentValue() async {
+        let value = OSAllocatedUnfairLock(initialState: "old")
+        let model = await openModel { id in
+            Reply.detail(SecretDetail(id: id, key: Fixture.stripe.key, value: value.withLock { $0 }, note: "",
+                                      projectID: Fixture.stripeDetail.projectID, revision: "1"))
+        }
+        model.selection = Fixture.stripe.id
+        await model.loadDetail(Fixture.stripe.id)
+        value.withLock { $0 = "rotated" }
+        await model.copyValue(of: Fixture.stripe.id)
+        #expect(pasteboard.string == "rotated")
+    }
+
+    /// The mark of one row has nothing to do with a newer version of another one.
+    @Test func aNewerOpenSecretKeepsTheMarkOfAnotherRow() async {
+        let model = await openModel()
+        let other = SecretID(UUID())
+        model.showCopied(other)
+        model.showDetail(Fixture.stripeDetail)
+        #expect(model.copiedSecret == other)
+        model.showCopied(Fixture.stripe.id)
+        model.showDetail(Fixture.stripeDetail)
+        #expect(model.copiedSecret == nil)
+    }
+
+    @Test func aNewerCopyTakesAnOldFailureAway() async {
+        let model = await openModel { _ in Reply.error("network") }
+        model.openCreate()
+        await model.copyValue(of: Fixture.stripe.id)
+        #expect(model.copyProblem != nil)
+        model.copyTyped("typed")
+        #expect(model.copyProblem == nil)
+    }
+
+    /// Forget token was cut short: the token is gone and the pins are not. The next start finishes it.
+    @Test func pinsWithoutATokenAreForgottenAtTheStart() async {
+        PinStore(defaults: defaults).save([Fixture.stripe.id])
+        let store = VaultStore(credentials: FakeCredentialStore(), deviceAuthenticator: FakeDeviceAuthenticator(),
+                               makeConnection: FakeBackend().factory)
+        let model = AppModel(store: store, clipboard: Clipboard(pasteboard: pasteboard), pinStore: PinStore(defaults: defaults))
+        await model.restore()
+        #expect(model.pins.isEmpty)
+        #expect(PinStore(defaults: defaults).load().isEmpty)
+    }
+
     @Test func aFailedCopyWaitsForAnOpenSheet() async {
         let model = await openModel { _ in Reply.error("network") }
         model.openCreate()

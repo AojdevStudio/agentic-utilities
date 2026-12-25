@@ -17,6 +17,9 @@ struct ValueField<Field: Hashable>: View {
 
     /// Set while the person is choosing a generated value.
     @State private var recipe: ValueRecipe?
+    /// Counts pastes. SwiftUI skips an update when the new text equals the old one by `==`, although its
+    /// bytes can differ.
+    @State private var pastes = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -27,7 +30,7 @@ struct ValueField<Field: Hashable>: View {
                     .accessibilityIdentifier("\(identifier)-hidden")
             } else {
                 // Typing ends the generated value, so its controls cannot overwrite typed text.
-                ValueEditor(label: label, identifier: identifier, text: Binding(
+                ValueEditor(label: label, identifier: identifier, revision: pastes, text: Binding(
                     get: { text },
                     set: { recipe = nil; text = $0 }
                 ), onCopy: onCopy)
@@ -69,6 +72,7 @@ struct ValueField<Field: Hashable>: View {
             guard !isFrozen, let first = copied.first else { return }
             recipe = nil
             text = first
+            pastes += 1
         }
         .buttonBorderShape(.capsule)
         .labelStyle(.titleOnly)
@@ -120,6 +124,7 @@ struct ValueField<Field: Hashable>: View {
 struct DiscardButton: View {
     let hasTypedText: Bool
     let identifier: String
+    var question: LocalizedStringKey = "Throw away what you typed?"
     @Binding var isAsking: Bool
     let discard: () -> Void
 
@@ -128,7 +133,7 @@ struct DiscardButton: View {
             if hasTypedText { isAsking = true } else { discard() }
         }
         .accessibilityIdentifier(identifier)
-        .confirmationDialog("Throw away what you typed?", isPresented: $isAsking, titleVisibility: .visible) {
+        .confirmationDialog(question, isPresented: $isAsking, titleVisibility: .visible) {
             Button("Throw away", role: .destructive, action: discard)
                 .accessibilityIdentifier("discard-confirm")
             Button("Keep editing", role: .cancel) {}

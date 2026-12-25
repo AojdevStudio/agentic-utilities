@@ -7,6 +7,8 @@ import UIKit
 struct ValueEditor: UIViewRepresentable {
     let label: String
     let identifier: String
+    /// Another number makes SwiftUI compare the text again.
+    var revision = 0
     @Binding var text: String
     /// Takes the text that the person copies or cuts. The normal clipboard keeps it after a lock.
     let onCopy: (String) -> Void
@@ -41,8 +43,13 @@ struct ValueEditor: UIViewRepresentable {
     func updateUIView(_ view: SecretTextView, context: Context) {
         context.coordinator.text = $text
         view.onCopy = onCopy
-        if view.text != text { view.text = text }
+        Self.show(text, in: view)
         view.isEditable = context.environment.isEnabled
+    }
+
+    /// `==` also calls two spellings of one accented letter equal, and the box must hold the exact one.
+    static func show(_ text: String, in view: UITextView) {
+        if !view.text.utf8.elementsEqual(text.utf8) { view.text = text }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: SecretTextView, context: Context) -> CGSize? {

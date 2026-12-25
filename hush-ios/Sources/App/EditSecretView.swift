@@ -76,7 +76,8 @@ struct EditSecretView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     DiscardButton(
-                        hasTypedText: hasTypedText, identifier: "edit-cancel", isAsking: $model.isAskingToDiscard
+                        hasTypedText: hasTypedText, identifier: "edit-cancel", question: "Throw away your changes?",
+                        isAsking: $model.isAskingToDiscard
                     ) { model.cancelEdit() }
                         .disabled(model.isSaving)
                 }
@@ -148,6 +149,11 @@ struct EditSecretView: View {
             note(
                 "This secret changed in Bitwarden while you were editing. Nothing was saved.",
                 "What you changed is still here, and the rest shows the newest version. Check it, then save."
+            )
+        case .otherThanChosen:
+            note(
+                "This secret was renamed or moved since the list was loaded.",
+                "Check the key and the project. If it is the right one, save."
             )
         case .unconfirmed:
             note("Hush could not confirm the save.", "It may have gone through. Check before you change anything else.")

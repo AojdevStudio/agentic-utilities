@@ -2,6 +2,9 @@
 # Tests Hush on the newest simulators. Usage: test.sh [iPhone|iPad ...]. Without a name it tests both.
 set -euo pipefail
 [[ $# -gt 0 ]] || set -- iPhone iPad
+for family in "$@"; do
+  [[ "$family" == iPhone || "$family" == iPad ]] || { echo "test.sh: unknown device '$family', use iPhone or iPad" >&2; exit 2; }
+done
 cd "$(dirname "$0")/.."
 command -v xcodegen >/dev/null
 if [[ ! -d .build/HushBridge.xcframework ]]; then

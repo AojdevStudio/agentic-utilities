@@ -169,6 +169,8 @@ extension SessionPhase {
     /// Saves that wait for their reply. A lock does not call them back, so it does not clear this.
     /// It counts, because a second save of one secret can leave before the first reply is in.
     @ObservationIgnored var savesOnTheWay: [SecretID: Int] = [:]
+    /// Deletes that wait for their reply, also across a lock.
+    var deletesOnTheWay: Set<SecretID> = []
     var projectNaming: ProjectNaming?
     var isNamingProject = false { didSet { updateListAlert() } }
     var projectProblem: ProjectProblem? { didSet { updateListAlert() } }
@@ -280,6 +282,7 @@ extension SessionPhase {
     func forget() async {
         forgetFailure = nil
         lock()
+        unfinished = nil
         do throws(VaultFailure) {
             try await store.forget()
             isReplacingToken = false
@@ -293,7 +296,8 @@ extension SessionPhase {
     /// Locks now. Drops the detail, both drafts, sheets, and our clipboard value.
     func lock() {
         canPromptByItself = false
-        unfinished = nil
+        // The typed text goes. A delete or a project that may still arrive keeps its name for the unlock.
+        unfinished = (currentWork ?? unfinished).map { Unfinished(vault: $0.vault, delete: $0.delete, project: $0.project) }
         store.lock()
         clearVault()
     }
@@ -564,9 +568,10 @@ extension SessionPhase {
     /// Moves the typed value and note into the edit form of a secret that exists already.
     func editInstead(_ secret: SecretSummary) async {
         // A second tap comes when the draft is empty already. It must not replace the edit.
-        guard sheet == .create, !isSaving, let catalog = store.phase.catalog else { return }
+        guard sheet == .create, !isSaving, !isDeleteOnTheWay(secret.id), let catalog = store.phase.catalog else { return }
         let patch = SecretPatch(
-            note: draft.note.isEmpty ? nil : draft.note,
+            target: secret,
+            note: draft.note.allSatisfy(\.isWhitespace) ? nil : draft.note,
             value: draft.value.isEmpty ? nil : draft.value,
             isValueHidden: draft.isValueHidden && !draft.value.isEmpty
         )

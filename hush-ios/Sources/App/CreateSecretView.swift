@@ -111,6 +111,7 @@ struct CreateSecretView: View {
                 if same.count == 1 {
                     Button("Edit that one instead") { Task { await model.editInstead(first) } }
                         .buttonStyle(.borderless)
+                        .disabled(model.isDeleteOnTheWay(first.id))
                         .accessibilityIdentifier("draft-edit-instead")
                 }
             }

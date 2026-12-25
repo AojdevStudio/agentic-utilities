@@ -228,6 +228,19 @@ private final class Vault: Sendable {
         #expect(model.edit?.isValueHidden == true)
     }
 
+    /// The list still shows the old key, but the secret has another one now. The form says so.
+    @Test(arguments: [true, false])
+    func anEditInsteadOfARenamedSecretSaysSo(isRenamed: Bool) async {
+        let model = await openModel()
+        if isRenamed { vault.change(key: "OTHER_KEY") } else { vault.change(note: "theirs") }
+        model.openCreate()
+        model.draft.value = "typed value"
+        await model.editInstead(Fixture.stripe)
+        #expect(model.edit?.notice == (isRenamed ? .otherThanChosen : nil))
+        #expect(model.edit?.newValue == "typed value")
+        #expect(vault.writes == 0)
+    }
+
     @Test func aHiddenValueIsStillHiddenAfterTheUnlock() async {
         let model = await openModel()
         model.openCreate()
@@ -656,6 +669,26 @@ private final class Vault: Sendable {
         #expect(model.editRequest == nil)
     }
 
+    /// The Lock button erases typed text. A delete that may still arrive is named after the unlock.
+    @Test func theLockButtonKeepsTheNameOfAnUnknownDelete() async {
+        let (sent, gate) = (Gate(), Gate())
+        let model = await openModel { request in
+            if case .delete = request { await sent.open(); await gate.wait() }
+        }
+        async let delete: Void = model.delete(Fixture.stripe)
+        await sent.wait()
+        model.lock()
+        #expect(model.deleteProblem == nil)
+        await model.unlock()
+        #expect(model.deleteProblem?.secret.id == Fixture.stripe.id)
+        #expect(model.deleteProblem?.failure == nil)
+        await gate.open()
+        await delete
+
+        await model.forget()
+        #expect(model.deleteProblem == nil)
+    }
+
     // MARK: Delete
 
     @Test func aDeleteLeavesTheListAndClosesTheSecret() async throws {
@@ -740,6 +773,36 @@ private final class Vault: Sendable {
         #expect(vault.writes == 1)
     }
 
+    /// The read started before the save was answered, so what it saw does not prove that the save failed.
+    @Test func aReadFromBeforeTheAnswerDoesNotProveThatNothingWasSaved() async {
+        let (saveSent, saveGate, readSent, readGate) = (Gate(), Gate(), Gate(), Gate())
+        let isBack = OSAllocatedUnfairLock(initialState: false)
+        let model = await openModel { request in
+            switch request {
+            case .update: await saveSent.open(); await saveGate.wait()
+            case .read where isBack.withLock({ $0 }): await readSent.open(); await readGate.wait()
+            default: break
+            }
+        }
+        model.beginEdit(Fixture.stripe.id)
+        model.edit?.note = "mine"
+        vault.fail(.lostBefore)
+        async let save: Void = model.saveEdit()
+        await saveSent.wait()
+        isBack.withLock { $0 = true }
+        async let back: Void = leaveAndReturn(model)
+        await readSent.wait()
+        await saveGate.open()
+        await save
+        await readGate.open()
+        await back
+        #expect(model.edit?.notice == .unconfirmed)
+
+        await model.checkUnconfirmedEdit()
+        #expect(model.edit?.notice == .notSaved)
+        #expect(model.edit?.note == "mine")
+    }
+
     @Test(arguments: [true, false])
     func anUnknownDeleteIsNamedAfterTheUnlockWhileTheSecretIsStillThere(arrived: Bool) async {
         let model = await openModel()
@@ -761,8 +824,22 @@ private final class Vault: Sendable {
         await sent.wait()
         await leaveAndReturn(model)
         #expect(model.deleteProblem?.secret.id == Fixture.stripe.id)
+
+        // The old request can still remove the secret, so no form opens on it and no second delete leaves.
+        model.deleteProblem = nil
+        model.beginEdit(Fixture.stripe.id)
+        #expect(model.sheet == nil)
+        #expect(model.editRequest == nil)
+        #expect(model.deleteProblem?.secret.id == Fixture.stripe.id)
+        model.deleteProblem = nil
+        model.askToDelete(Fixture.stripe.id)
+        #expect(model.deleteTarget == nil)
+        #expect(model.deleteProblem?.secret.id == Fixture.stripe.id)
+        await model.delete(Fixture.stripe)
+        #expect(!model.isDeleting)
         await gate.open()
         await delete
+        #expect(!model.isDeleteOnTheWay(Fixture.stripe.id))
         await model.refresh()
         #expect(model.store.phase.catalog?.secrets.isEmpty == true)
     }

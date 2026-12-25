@@ -68,4 +68,12 @@ import UIKit
         model.lock()
         #expect(!pasteboard.hasStrings)
     }
+
+    /// Two spellings of one accented letter are equal for Swift and not for the server.
+    @Test func theBoxTakesOverTheExactBytes() {
+        let view = UITextView()
+        view.text = "caf\u{e9}"
+        ValueEditor.show("cafe\u{301}", in: view)
+        #expect(Array(view.text.utf8) == Array("cafe\u{301}".utf8))
+    }
 }

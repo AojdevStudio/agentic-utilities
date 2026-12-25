@@ -375,4 +375,19 @@ import Testing
         await check
         #expect(model.projectProblem == problem)
     }
+
+    /// The Lock button erases typed text. A project that may still arrive is named after the unlock.
+    @Test func theLockButtonKeepsTheNameOfAnUnknownProject() async {
+        let (left, gate) = (Gate(), Gate())
+        let model = await openModel(hold: { await left.open(); await gate.wait() })
+        async let save: Void = save("Shop", in: model)
+        await left.wait()
+        model.lock()
+        #expect(model.projectProblem == nil)
+        await model.unlock()
+        #expect(model.projectProblem?.naming.name == "Shop")
+        #expect(model.projectProblem?.reason == .unconfirmed)
+        await gate.open()
+        await save
+    }
 }

@@ -43,20 +43,22 @@ nonisolated final class SDKConnection: SecretConnection, @unchecked Sendable {
         queue.async { drop(handle) }
     }
 
-    /// A cancelled caller resumes at once. A C call already running still finishes and frees on the queue.
+    /// A cancelled call that still waits never starts. One that runs keeps its caller until the bridge is
+    /// done, so the store never thinks that the bridge is free while it still works.
     func send(_ request: BridgeRequest) async throws -> Data {
         let payload = try BridgeWire.encode(request)
-        let reply = OneShot<Data>()
+        let isCancelled = OSAllocatedUnfairLock(initialState: false)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                reply.attach(continuation)
                 queue.async { [self] in
-                    guard !reply.isFinished else { return }
-                    reply.resume(with: perform(payload))
+                    let result = isCancelled.withLock { $0 } ? nil : perform(payload)
+                    // Nobody wants the answer of a call that was cancelled while it ran.
+                    if let result, !isCancelled.withLock({ $0 }) { return continuation.resume(with: result) }
+                    continuation.resume(throwing: CancellationError())
                 }
             }
         } onCancel: {
-            reply.resume(with: .failure(CancellationError()))
+            isCancelled.withLock { $0 = true }
         }
     }
 
@@ -78,50 +80,6 @@ nonisolated final class SDKConnection: SecretConnection, @unchecked Sendable {
         defer { abi.free(buffer) }
         guard let bytes = buffer.data, buffer.len > 0 else { return .failure(BridgeError.malformed) }
         return .success(Data(bytes: bytes, count: buffer.len))
-    }
-}
-
-/// Resumes one continuation exactly once, whichever of the reply or the cancellation comes first.
-nonisolated private final class OneShot<Value: Sendable>: Sendable {
-    private enum State: Sendable {
-        case waiting
-        case attached(CheckedContinuation<Value, any Error>)
-        case early(Result<Value, any Error>)
-        case finished
-    }
-
-    private let state = OSAllocatedUnfairLock(initialState: State.waiting)
-
-    var isFinished: Bool {
-        state.withLock { if case .finished = $0 { true } else { false } }
-    }
-
-    func attach(_ continuation: CheckedContinuation<Value, any Error>) {
-        let early: Result<Value, any Error>? = state.withLock { state in
-            guard case .early(let result) = state else {
-                state = .attached(continuation)
-                return nil
-            }
-            state = .finished
-            return result
-        }
-        if let early { continuation.resume(with: early) }
-    }
-
-    func resume(with result: Result<Value, any Error>) {
-        let continuation: CheckedContinuation<Value, any Error>? = state.withLock { state in
-            switch state {
-            case .waiting:
-                state = .early(result)
-                return nil
-            case .attached(let continuation):
-                state = .finished
-                return continuation
-            case .early, .finished:
-                return nil
-            }
-        }
-        continuation?.resume(with: result)
     }
 }
 

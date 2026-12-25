@@ -13,6 +13,8 @@ extension AppModel {
     /// Copies a value without opening the secret. The value goes to the pasteboard and nowhere else.
     /// The last copy wins, also over one from another screen.
     func copyValue(of id: SecretID) async {
+        // iOS can be silent about a copy by another app. The copy that waits is over then, and this one counts.
+        clipboardChanged()
         guard copying != id, sentDelete?.id != id, let secret = store.phase.catalog?.secret(id) else { return }
         hideCopied()
         // The value before goes now. Its end after 30 seconds would look like a newer copy.
@@ -24,6 +26,8 @@ extension AppModel {
             let fetched = try await store.read(id)
             clipboardChanged()
             guard request == copyGeneration else { return }
+            // An older version on screen would be marked as copied, and its Copy would bring the old value back.
+            if case .loaded(let open) = detail, open.id == id, open != fetched { showDetail(fetched) }
             copy(fetched)
         } catch {
             clipboardChanged()

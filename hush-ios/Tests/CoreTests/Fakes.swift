@@ -72,6 +72,7 @@ nonisolated func standardReply(_ request: BridgeRequest) -> Data {
             projectID: edit.projectID, revision: edit.revision + "+"
         ))
     case .delete(let secret): Reply.ok(["id": secret.id.rawValue.uuidString])
+    case .project(let project): Reply.ok(["id": (project.id?.rawValue ?? UUID()).uuidString, "name": project.name])
     }
 }
 

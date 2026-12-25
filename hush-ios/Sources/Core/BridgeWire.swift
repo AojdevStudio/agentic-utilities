@@ -8,6 +8,7 @@ nonisolated enum BridgeRequest: Sendable {
     case update(SecretEdit)
     /// Goes ahead only while the secret still has this key and project.
     case delete(SecretSummary)
+    case project(ProjectEdit)
 }
 
 extension BridgeRequest: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
@@ -19,6 +20,7 @@ extension BridgeRequest: CustomStringConvertible, CustomDebugStringConvertible, 
         case .create(let draft): "create(\(draft))"
         case .update(let edit): "update(\(edit))"
         case .delete(let secret): "delete(\(secret.id.rawValue))"
+        case .project(let project): "project(\(project.id?.rawValue.uuidString ?? "new"))"
         }
     }
 
@@ -97,6 +99,11 @@ nonisolated enum BridgeWire {
         }
     }
 
+    struct ProjectData: Decodable, Sendable {
+        let id: ProjectID
+        let name: String
+    }
+
     struct DeletedData: Decodable, Sendable {
         let id: SecretID
     }
@@ -111,7 +118,8 @@ nonisolated enum BridgeWire {
     private struct Wire: Encodable {
         let op: String
         var token: String?
-        var id: SecretID?
+        var id: UUID?
+        var name: String?
         var revision: String?
         var key: String?
         var value: String?
@@ -123,13 +131,14 @@ nonisolated enum BridgeWire {
         let wire = switch request {
         case .login(let token): Wire(op: "login", token: token)
         case .catalog: Wire(op: "catalog")
-        case .read(let id): Wire(op: "read", id: id)
+        case .read(let id): Wire(op: "read", id: id.rawValue)
         case .create(let draft):
             Wire(op: "create", key: draft.key, value: draft.value, note: draft.note ?? "", projectID: draft.projectID)
         case .update(let edit):
-            Wire(op: "update", id: edit.id, revision: edit.revision, key: edit.key, value: edit.value, note: edit.note, projectID: edit.projectID)
+            Wire(op: "update", id: edit.id.rawValue, revision: edit.revision, key: edit.key, value: edit.value, note: edit.note, projectID: edit.projectID)
         case .delete(let secret):
-            Wire(op: "delete", id: secret.id, key: secret.key, projectID: secret.projectIDs.first)
+            Wire(op: "delete", id: secret.id.rawValue, key: secret.key, projectID: secret.projectIDs.first)
+        case .project(let project): Wire(op: "project", id: project.id?.rawValue, name: project.name)
         }
         do {
             return try JSONEncoder().encode(wire)

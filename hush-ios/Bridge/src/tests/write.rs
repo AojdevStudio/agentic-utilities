@@ -190,3 +190,75 @@ fn a_delete_reports_the_servers_answer_for_that_secret() {
         }
     }
 }
+
+/// Answers a project write with the name it received.
+struct StoreProject;
+
+impl wiremock::Respond for StoreProject {
+    fn respond(&self, request: &wiremock::Request) -> ResponseTemplate {
+        let sent: Value = request.body_json().expect("project body");
+        ResponseTemplate::new(200).set_body_json(json!({
+            "id": PROJECT, "organizationId": super::cloud::ORG, "name": sent["name"],
+            "creationDate": LATER, "revisionDate": LATER, "object": "project",
+        }))
+    }
+}
+
+fn project_routes() -> [(&'static str, String, Value); 2] {
+    let create = format!("/api/organizations/{}/projects", super::cloud::ORG);
+    let new = json!({"op": "project", "name": "New project"});
+    let rename = json!({"op": "project", "id": PROJECT, "name": "New name"});
+    [
+        ("POST", create, new),
+        ("PUT", format!("/api/projects/{PROJECT}"), rename),
+    ]
+}
+
+#[test]
+fn a_project_is_made_and_renamed_with_one_request() {
+    for (method, route, request) in project_routes() {
+        let cloud = unlocked(Duration::from_secs(5));
+        cloud.mount(method, &route, StoreProject);
+        let name = request["name"].clone();
+        let envelope = cloud.call(request);
+        assert_eq!(
+            envelope["data"],
+            json!({"id": PROJECT, "name": name}),
+            "{envelope}"
+        );
+        assert_eq!(api(&cloud), [format!("{method} {route}")]);
+    }
+}
+
+#[test]
+fn a_project_write_says_whether_it_may_have_happened() {
+    let cases = [
+        (400, "invalid_request"),
+        (401, "authentication"),
+        (404, "read_only"),
+        (408, "unknown_write"),
+        (500, "unknown_write"),
+    ];
+    for (method, route, request) in project_routes() {
+        for (status, expected) in cases {
+            let cloud = unlocked(Duration::from_secs(5));
+            cloud.mount(method, &route, ResponseTemplate::new(status));
+            assert_eq!(
+                code(&cloud.call(request.clone())),
+                Some(expected),
+                "{method} {status}"
+            );
+            assert_eq!(api(&cloud).len(), 1, "never retried");
+        }
+    }
+}
+
+#[test]
+fn a_blank_or_long_project_name_is_never_sent() {
+    let cloud = unlocked(Duration::from_secs(5));
+    for name in [String::new(), "  ".into(), "x".repeat(501)] {
+        let request = json!({"op": "project", "name": name});
+        assert_eq!(code(&cloud.call(request)), Some("invalid_request"));
+    }
+    assert!(api(&cloud).is_empty());
+}

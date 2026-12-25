@@ -176,6 +176,24 @@ import Observation
         }
     }
 
+    /// Makes or renames one project. Sends once and never retries.
+    func saveProject(_ edit: ProjectEdit) async -> ProjectOutcome {
+        guard let (connection, started) = try? activeSession() else { return .rejected(.locked) }
+        do {
+            let reply = try await connection.send(.project(edit))
+            guard started == generation else { return .unconfirmed }
+            let data = try BridgeWire.decode(BridgeWire.ProjectData.self, from: reply)
+            guard edit.id == nil || data.id == edit.id else { throw BridgeError.malformed }
+            let saved = Project(id: data.id, name: data.name)
+            if case .unlocked(let current) = phase { phase = .unlocked(current.adding(saved)) }
+            return .saved(saved)
+        } catch {
+            guard started == generation else { return .unconfirmed }
+            let failure = failure(for: error)
+            return Self.provesNothingWritten(error) ? .rejected(failure) : .unconfirmed
+        }
+    }
+
     func acknowledgePendingCreate() throws(VaultFailure) {
         guard let attempt = pendingCreate else { return }
         guard case .unlocked = phase, vaultIdentity == attempt.vaultIdentity,

@@ -6,7 +6,7 @@ This is the contract between the Core files and the app views. Everything here l
 
 | File | What it owns |
 |---|---|
-| `Domain.swift` | IDs, `Region`, `VaultIdentity`, `Project`, `SecretSummary`, `Catalog`, `SecretDetail`, `NewSecret`, `SecretEdit`, `CreateAttempt`, `CreateOutcome`, `EditOutcome`, `DeleteOutcome`, `VaultFailure`, `SessionPhase`. Pure values. |
+| `Domain.swift` | IDs, `Region`, `VaultIdentity`, `Project`, `SecretSummary`, `Catalog`, `SecretDetail`, `NewSecret`, `SecretEdit`, `CreateAttempt`, `CreateOutcome`, `EditOutcome`, `DeleteOutcome`, `ProjectEdit`, `ProjectOutcome`, `VaultFailure`, `SessionPhase`. Pure values. |
 | `ValueText.swift` | `ValueRecipe` makes a random value. `ValueText` finds stray ends and counts lines. Pure values. |
 | `BridgeWire.swift` | `BridgeRequest`, the JSON request encoder, and the reply decoder. No C. |
 | `SecretConnection.swift` | The `SecretConnection` protocol. Tests use a fake. |
@@ -88,6 +88,7 @@ enum SessionPhase: Hashable, Sendable {
     func create(_ draft: NewSecret) async -> CreateOutcome
     func update(_ edit: SecretEdit) async -> EditOutcome
     func delete(_ secret: SecretSummary) async -> DeleteOutcome
+    func saveProject(_ edit: ProjectEdit) async -> ProjectOutcome
     func acknowledgePendingCreate() throws(VaultFailure)
     func lock()                                // synchronous
     func forget() async throws(VaultFailure)
@@ -103,6 +104,7 @@ enum SessionPhase: Hashable, Sendable {
 - `create`: see below.
 - `update`: sends one `SecretEdit`. The bridge refuses a stale revision, so a newer version is never overwritten. A nil value keeps the stored one. Returns `.saved` with the new detail and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Read the secret and compare.
 - `delete`: sends one delete for the ID, key, and project of a `SecretSummary`. Returns `.deleted` and removes the row, `.rejected`, or `.unconfirmed`. Refresh to settle an unconfirmed one.
+- `saveProject`: makes a project when `ProjectEdit.id` is nil, or renames that one. Sends once. Returns `.saved` with the project and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Refresh and look for the name.
 - `lock`: sets the phase at once (`.locked`, or `.disconnected` when nothing is saved) and drops the live session. Calls still in flight cannot unlock or repopulate the store. Reads drop late values and throw `.locked`. Call it when the scene goes to the background. A create in flight ends `.unconfirmed` with its metadata attempt.
 - `forget`: drops the session and deletes the saved credential without contacting the server. Ends in `.disconnected`. It keeps any pending create attempt.
 
@@ -154,11 +156,11 @@ Raw bridge, SDK, and Keychain errors never reach the views. A malformed bridge r
 }
 ```
 
+`copy` also schedules `clearIfOwned` after the lifetime. Call `clearIfOwned` on lock if you want the value gone before the system expiry. Call `release` when the app leaves the foreground, so another app can paste the value until the system expiry. After `release`, `clearIfOwned` skips the value. Call `reclaim` when the app is active again, so the next `clearIfOwned` clears it if nothing was copied after it.
+
 ## Pins
 
 `PinStore` keeps pinned secrets as a list of UUID strings under `list.pinnedSecretIDs`. The app removes the pins of secrets that the vault does not have after every sign-in, unlock and refresh. Forget token removes them all.
-
-`copy` also schedules `clearIfOwned` after the lifetime. Call `clearIfOwned` on lock if you want the value gone before the system expiry. Call `release` when the app leaves the foreground, so another app can paste the value until the system expiry. After `release`, `clearIfOwned` skips the value. Call `reclaim` when the app is active again, so the next `clearIfOwned` clears it if nothing was copied after it.
 
 ## Bridge wire format (Core side)
 
@@ -172,10 +174,11 @@ Core sends one UTF-8 JSON object per `hush_session_call`:
 | create | `{"op":"create","key","value","note","projectID"}` | same as read |
 | update | `{"op":"update","id","revision","key","value"?,"note","projectID"?}` | same as read |
 | delete | `{"op":"delete","id","key","projectID"?}` | `{"id":"uuid"}` |
+| project | `{"op":"project","id"?,"name"}` | `{"id","name"}` |
 
 Replies: `{"ok":true,"data":…}` or `{"ok":false,"error":{"code":"…"}}`. Codes: `invalid_request`, `invalid_token`, `authentication`, `permission`, `network`, `locked`, `unknown_create`, `missing`, `conflict`, `read_only`, `unknown_write`, `internal`. This matches `Bridge/contract.md`. For a write, `invalid_request`, `authentication`, `permission`, `locked`, `network`, `missing`, `conflict` and `read_only` count as rejected: nothing was written. Every other failure of a write is unconfirmed.
 
-The bridge also rejects with `invalid_request` a key over 500 characters, a value over 25000, a note over 7000, or a note that is only whitespace. `NewSecret` does not check these, so they arrive as `.rejected(.invalidInput)`.
+The bridge also rejects with `invalid_request` a key or a project name over 500 characters, a value over 25000, a note over 7000, or a note that is only whitespace. `NewSecret` does not check these, so they arrive as `.rejected(.invalidInput)`.
 
 ## Build needs
 

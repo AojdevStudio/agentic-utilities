@@ -24,6 +24,16 @@ pub enum Request {
     Create(NewSecret),
     Update(SecretEdit),
     Delete(DeleteTarget),
+    Project(ProjectEdit),
+}
+
+/// A new project, or a new name for the project with this `id`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectEdit {
+    #[serde(default)]
+    pub id: Option<Uuid>,
+    pub name: String,
 }
 
 /// A validated edit. `value` is `None` when the stored value stays.
@@ -73,6 +83,7 @@ enum Wire {
     Create(NewSecret),
     Update(SecretEdit),
     Delete(DeleteTarget),
+    Project(ProjectEdit),
 }
 
 /// Parses UTF-8 JSON into a request and enforces every limit.
@@ -89,6 +100,7 @@ pub fn parse(bytes: &[u8]) -> Result<Request, ErrorCode> {
         Wire::Create(secret) => Request::Create(secret),
         Wire::Update(edit) => Request::Update(edit),
         Wire::Delete(target) => Request::Delete(target),
+        Wire::Project(project) => Request::Project(project),
     };
     if within_limits(&request) {
         Ok(request)
@@ -109,6 +121,8 @@ fn within_limits(request: &Request) -> bool {
                 && edit.value.as_ref().is_none_or(|value| is_value(value))
                 && is_note(&edit.note)
         }
+        // The SDK allows a project name the same length as a key.
+        Request::Project(project) => is_key(&project.name),
     }
 }
 

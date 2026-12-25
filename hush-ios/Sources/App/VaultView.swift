@@ -45,7 +45,9 @@ struct VaultView: View {
                 }
             }
             .privacyCovered()
+            .onAppear { model.isSheetOnScreen = true }
         }
+        .modifier(ProjectNamingAlerts(model: model, place: .list))
         .modifier(VaultAlerts(model: model, catalog: catalog))
     }
 
@@ -87,8 +89,10 @@ private struct ProjectSidebar: View {
                 Label(project.name, systemImage: "folder")
                     .tag(Item.project(project.id))
                     .accessibilityIdentifier("sidebar-project")
+                    .contextMenu { RenameProjectButton(model: model, project: project) }
             }
         }
         .navigationTitle("Hush")
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { NewProjectButton(model: model) } }
     }
 }

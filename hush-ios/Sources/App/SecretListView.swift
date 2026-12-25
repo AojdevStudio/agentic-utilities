@@ -147,6 +147,11 @@ struct SecretListView: View {
                             Text(project.name).tag(Optional(project.id))
                         }
                     }
+                    Divider()
+                    if let id = filter, let project = catalog.project(id) {
+                        RenameProjectButton(model: model, project: project)
+                    }
+                    NewProjectButton(model: model)
                 } label: {
                     Label("Project", systemImage: filter == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 }
@@ -180,6 +185,7 @@ struct SecretListView: View {
 
     private func status(count: Int) -> LocalizedStringKey {
         if model.isRefreshing { return "Refreshing" }
+        if model.sentProject != nil { return "Saving project" }
         if model.copiedSecret != nil { return "Copied for 30 seconds" }
         return "^[\(count) secret](inflect: true)"
     }
@@ -191,6 +197,26 @@ struct SecretListView: View {
             shared.insert(secret.key)
         }
         return shared
+    }
+}
+
+struct NewProjectButton: View {
+    let model: AppModel
+    var body: some View {
+        Button { model.nameProject(ProjectNaming(place: .list)) } label: { Label("New project", systemImage: "folder.badge.plus") }
+            .disabled(model.sentProject != nil)
+            .accessibilityIdentifier("new-project")
+    }
+}
+
+struct RenameProjectButton: View {
+    let model: AppModel
+    let project: Project
+    var body: some View {
+        Button { model.nameProject(ProjectNaming(place: .list, id: project.id, name: project.name)) } label: {
+            Label("Rename \(project.name)", systemImage: "pencil")
+        }
+        .disabled(model.sentProject != nil)
     }
 }
 

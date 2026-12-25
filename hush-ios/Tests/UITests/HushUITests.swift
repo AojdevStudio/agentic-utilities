@@ -472,6 +472,111 @@ import XCTest
         XCTAssertTrue(app.staticTexts["Pinned"].waitForNonExistence(timeout: patience))
     }
 
+    /// A project can be made while adding a secret, and renamed later.
+    func testMakeAndRenameAProject() {
+        launch("saved")
+        unlock()
+        app.buttons["add-button"].tap()
+        let picker = app.buttons["draft-project"]
+        XCTAssertTrue(picker.waitForExistence(timeout: patience))
+        picker.tap()
+        let new = app.buttons["New project"].firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: patience))
+        attachScreenshot("project-menu")
+        new.tap()
+        nameProject("New project", "Website")
+        let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Website'"), object: picker)
+        XCTAssertEqual(XCTWaiter().wait(for: [chosen], timeout: patience), .completed)
+        attachScreenshot("project-chosen")
+        app.buttons["draft-cancel"].tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: patience))
+
+        let filter = app.buttons["project-filter"]
+        if filter.exists {
+            filter.tap()
+            app.buttons["Website"].firstMatch.tap()
+            tapWhenEnabled(filter)
+        } else {
+            if !element("sidebar-project").exists { app.navigationBars.buttons.firstMatch.tap() }
+            let project = app.descendants(matching: .any).matching(identifier: "sidebar-project")
+                .matching(NSPredicate(format: "label CONTAINS 'Website'")).firstMatch
+            XCTAssertTrue(project.waitForExistence(timeout: patience))
+            project.press(forDuration: 1)
+        }
+        let rename = app.buttons["Rename Website"].firstMatch
+        XCTAssertTrue(rename.waitForExistence(timeout: patience))
+        rename.tap()
+        nameProject("Rename project", " two")
+        let renamed = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Website two'")).firstMatch
+        XCTAssertTrue(renamed.waitForExistence(timeout: patience))
+        attachScreenshot("project-renamed")
+    }
+
+    /// One alert follows another on the list: the name is taken, then the question for a name again.
+    func testATakenProjectNameAsksAgain() {
+        launch("saved")
+        unlock()
+        let filter = app.buttons["project-filter"]
+        if filter.exists {
+            filter.tap()
+        } else if !app.buttons["new-project"].exists {
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        let new = app.buttons["New project"].firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: patience))
+        new.tap()
+        nameProject("New project", "Example Alpha")
+        let taken = app.alerts["Example Alpha was not saved"]
+        XCTAssertTrue(taken.waitForExistence(timeout: patience))
+        attachScreenshot("project-name-taken")
+        taken.buttons["Try again"].firstMatch.tap()
+        let again = app.alerts["New project"]
+        XCTAssertTrue(again.waitForExistence(timeout: patience))
+        XCTAssertEqual(again.textFields.firstMatch.value as? String, "Example Alpha")
+        again.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(again.waitForNonExistence(timeout: patience))
+    }
+
+    /// The answer to a delete arrives while another alert is on screen. It waits, and then it shows.
+    func testAnAnswerWaitsForTheAlertBeforeIt() {
+        launch("lateDelete")
+        unlock()
+        row("SAMPLE_URL").press(forDuration: 1)
+        let delete = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: patience))
+        delete.tap()
+        let question = app.alerts["Delete SAMPLE_URL?"]
+        let confirm = question.waitForExistence(timeout: 5) ? question.buttons["Delete"].firstMatch : app.buttons["delete-confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: patience))
+        confirm.tap()
+
+        let filter = app.buttons["project-filter"]
+        if filter.exists {
+            filter.tap()
+        } else if !app.buttons["new-project"].exists {
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        let new = app.buttons["New project"].firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: patience))
+        new.tap()
+        nameProject("New project", "Example Alpha")
+        let taken = app.alerts["Example Alpha was not saved"]
+        XCTAssertTrue(taken.waitForExistence(timeout: patience))
+        let late = app.alerts.matching(NSPredicate(format: "label CONTAINS 'could not confirm'")).firstMatch
+        XCTAssertFalse(late.waitForExistence(timeout: 14), "it pushed the alert before it away")
+        XCTAssertTrue(taken.exists)
+        taken.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(late.waitForExistence(timeout: patience), "the answer to the delete was lost")
+        attachScreenshot("late-delete-answer")
+    }
+
+    private func nameProject(_ title: String, _ text: String) {
+        let alert = app.alerts[title]
+        XCTAssertTrue(alert.waitForExistence(timeout: patience))
+        alert.textFields.firstMatch.typeText(text)
+        alert.buttons["Save"].firstMatch.tap()
+    }
+
     /// Empty save marks the field and keeps the draft. A good save opens the new secret, masked.
     func testAddValidatesThenOpensTheNewSecret() {
         launch("saved")

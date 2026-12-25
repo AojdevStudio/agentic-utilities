@@ -34,13 +34,10 @@ struct EditSecretView: View {
                 }
 
                 Section {
-                    Picker("Project", selection: field(\.projectID)) {
-                        if draft.originalProjectID == nil { Text("No project").tag(ProjectID?.none) }
-                        ForEach(catalog.projects) { project in
-                            Text(project.name).tag(Optional(project.id))
-                        }
-                    }
-                    .accessibilityIdentifier("edit-project")
+                    ProjectPicker(
+                        model: model, catalog: catalog, place: .edit, identifier: "edit-project",
+                        noneLabel: draft.originalProjectID == nil ? "No project" : nil, selection: field(\.projectID)
+                    )
                     fieldError(for: [.missingProject, .unknownProject])
 
                     TextField("Key", text: field(\.key))
@@ -71,6 +68,7 @@ struct EditSecretView: View {
                 }
             }
             .hushListBackground()
+            .modifier(ProjectNamingAlerts(model: model, place: .edit))
             .navigationTitle("Edit secret")
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(model.isSaving || hasTypedText)
@@ -81,7 +79,7 @@ struct EditSecretView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.isSaving ? "Saving" : "Save") { Task { await model.saveEdit() } }
-                        .disabled(model.isSaving || model.isCheckingEdit || !draft.canSave)
+                        .disabled(model.isSaving || model.isCheckingEdit || model.isFormWaitingForProject || !draft.canSave)
                         .keyboardShortcut("s", modifiers: .command)
                         .accessibilityIdentifier("edit-save")
                 }

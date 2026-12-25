@@ -1,0 +1,256 @@
+import Foundation
+import os
+import Testing
+@testable import Hush
+
+@MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct ProjectTests {
+    private let sent = OSAllocatedUnfairLock(initialState: [ProjectEdit]())
+
+    /// `hold` runs before a project is answered. `projects` is what the vault lists.
+    private func openModel(
+        failure: String? = nil, hold: @escaping @Sendable () async -> Void = {},
+        projects: @escaping @Sendable () -> [Project] = { [Fixture.infra, Fixture.cafe] }
+    ) async -> AppModel {
+        let sent = sent
+        let backend = FakeBackend { request in
+            switch request {
+            case .login: return Reply.login()
+            case .read: return Reply.detail(Fixture.stripeDetail)
+            case .project(let edit):
+                sent.withLock { $0.append(edit) }
+                await hold()
+                if let failure { return Reply.error(failure) }
+                return Reply.ok(["id": (edit.id?.rawValue ?? UUID()).uuidString, "name": edit.name])
+            default: return Reply.catalog(Catalog(projects: projects(), secrets: [Fixture.stripe]))
+            }
+        }
+        let store = VaultStore(credentials: FakeCredentialStore(saved: Credential(token: "0.test", region: .us)),
+                               deviceAuthenticator: FakeDeviceAuthenticator(), makeConnection: backend.factory)
+        let model = AppModel(store: store)
+        model.enterForeground()
+        await model.restore()
+        return model
+    }
+
+    private func save(_ name: String, id: ProjectID? = nil, place: ProjectNaming.Place = .list, in model: AppModel) async {
+        model.nameProject(ProjectNaming(place: place, id: id, name: name))
+        await model.saveProject()
+    }
+
+    @Test func aNewProjectIsChosenWhereItWasAskedFor() async throws {
+        let model = await openModel()
+        await save(" Website ", in: model)
+        let website = try #require(model.store.phase.catalog?.projects.first { $0.name == "Website" })
+        #expect(model.projectFilter == website.id)
+
+        model.openCreate()
+        await save("Shop", place: .add, in: model)
+        #expect(model.store.phase.catalog?.project(try #require(model.draft.projectID))?.name == "Shop")
+        #expect(model.projectFilter == website.id, "the form changed the list behind it")
+        model.cancelCreate()
+
+        model.selection = Fixture.stripe.id
+        await model.loadDetail(Fixture.stripe.id)
+        model.beginEdit(Fixture.stripe.id)
+        await save("Server", place: .edit, in: model)
+        #expect(model.store.phase.catalog?.project(try #require(model.edit?.projectID))?.name == "Server")
+        #expect(model.edit?.canSave == true)
+    }
+
+    @Test func aRenameKeepsTheSecretsAndTheFilter() async {
+        let model = await openModel()
+        model.projectFilter = Fixture.cafe.id
+        await save("Bakery", id: Fixture.cafe.id, in: model)
+        #expect(model.store.phase.catalog?.project(Fixture.cafe.id)?.name == "Bakery")
+        #expect(model.store.phase.catalog?.projects.count == 2)
+        #expect(model.projectFilter == Fixture.cafe.id)
+    }
+
+    /// Two projects with one name look the same everywhere, so Hush does not make the second.
+    @Test func aNameThatIsTakenIsNotSent() async {
+        let model = await openModel()
+        await save(Fixture.cafe.name.uppercased(), in: model)
+        #expect(model.projectProblem?.reason == .sameName)
+        #expect(sent.withLock { $0.isEmpty })
+    }
+
+    @Test func nothingIsSentForABlankOrUnchangedName() async {
+        let model = await openModel()
+        await save("  ", in: model)
+        await save(Fixture.cafe.name, id: Fixture.cafe.id, in: model)
+        #expect(model.projectProblem == nil)
+        #expect(sent.withLock { $0.isEmpty })
+    }
+
+    @Test(arguments: [("read_only", ProjectProblem.Reason.failure(.readOnly)), ("network", .failure(.network)), ("unknown_write", .unconfirmed)])
+    func aProjectThatWasNotSavedKeepsTheTypedName(code: String, reason: ProjectProblem.Reason) async {
+        let model = await openModel(failure: code)
+        await save("Website", in: model)
+        #expect(model.projectProblem?.reason == reason)
+        #expect(model.projectProblem?.naming.name == "Website")
+        #expect(model.projectFilter == nil)
+        #expect(sent.withLock { $0.count } == 1, "sent again by itself")
+        model.lock()
+        #expect(model.projectProblem == nil)
+    }
+
+    /// The answer belongs to the form that asked. A form that opened later keeps its own project.
+    @Test func aLateProjectDoesNotChangeAnotherForm() async {
+        let (left, gate) = (Gate(), Gate())
+        let model = await openModel(hold: { await left.open(); await gate.wait() })
+        model.selection = Fixture.stripe.id
+        await model.loadDetail(Fixture.stripe.id)
+        model.beginEdit(Fixture.stripe.id)
+        async let save: Void = save("Shop", place: .edit, in: model)
+        await left.wait()
+        #expect(model.isFormWaitingForProject)
+        model.cancelEdit()
+        model.beginEdit(Fixture.stripe.id)
+        let before = model.edit?.projectID
+        #expect(!model.isFormWaitingForProject)
+        await gate.open()
+        await save
+        #expect(model.edit?.projectID == before)
+        #expect(model.edit?.canSave == false)
+        #expect(model.store.phase.catalog?.projects.contains { $0.name == "Shop" } == true)
+    }
+
+    /// Tapping Save again, or saving the secret, must not make two projects or leave the project out.
+    @Test func nothingElseIsSentWhileAProjectIsOnItsWay() async {
+        let (left, gate) = (Gate(), Gate())
+        let model = await openModel(hold: { await left.open(); await gate.wait() })
+        model.openCreate()
+        model.draft.key = "KEY"
+        model.draft.value = "value"
+        model.draft.projectID = Fixture.cafe.id
+        async let first: Void = save("Shop", place: .add, in: model)
+        await left.wait()
+        await save("Shop", place: .add, in: model)
+        await model.saveDraft()
+        #expect(model.sheet == .create)
+        #expect(!model.isSaving)
+        await gate.open()
+        await first
+        #expect(sent.withLock { $0.count } == 1)
+        #expect(model.draft.projectID != Fixture.cafe.id)
+        #expect(model.sentProject == nil)
+    }
+
+    @Test func aProblemOfAClosedFormShowsOnTheList() async {
+        let (left, gate) = (Gate(), Gate())
+        let model = await openModel(failure: "network", hold: { await left.open(); await gate.wait() })
+        model.openCreate()
+        async let save: Void = save("Shop", place: .add, in: model)
+        await left.wait()
+        model.cancelCreate()
+        await gate.open()
+        await save
+        #expect(model.projectProblem?.naming.place == .list)
+        #expect(model.projectProblem?.reason == .failure(.network))
+    }
+
+    /// Hush locked before the answer. After the unlock it says so, unless the list shows the project.
+    @Test(arguments: [true, false])
+    func aProjectOnItsWayIsNamedAfterTheUnlock(arrived: Bool) async {
+        let (left, gate) = (Gate(), Gate())
+        let listed = OSAllocatedUnfairLock(initialState: [Fixture.infra, Fixture.cafe])
+        let model = await openModel(hold: { await left.open(); await gate.wait() }, projects: { listed.withLock { $0 } })
+        async let save: Void = save("Shop", in: model)
+        await left.wait()
+        model.enterBackground()
+        #expect(model.projectProblem == nil)
+        await gate.open()
+        await save
+        #expect(model.projectProblem == nil, "a late answer reached the lock screen")
+        if arrived { listed.withLock { $0.append(Project(id: ProjectID(UUID()), name: "Shop")) } }
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(model.projectProblem?.reason == (arrived ? nil : .unconfirmed))
+        #expect(sent.withLock { $0.count } == 1)
+    }
+
+    /// The form that would show the problem can close by itself. The list shows it then.
+    @Test func aProblemMovesToTheListWhenItsFormCloses() async {
+        let model = await openModel(failure: "unknown_write")
+        model.openCreate()
+        await save("Shop", place: .add, in: model)
+        #expect(model.projectProblem?.naming.place == .add)
+        model.sheet = nil
+        #expect(model.projectProblem?.naming.place == .list)
+    }
+
+    /// An edit that comes back after a lock can end before its sheet was ever on screen.
+    @Test func aSheetThatNeverCameUpHoldsNoAlertBack() async {
+        let model = await openModel()
+        model.openCreate()
+        model.deleteProblem = DeleteProblem(secret: Fixture.stripe, failure: nil)
+        #expect(model.visibleDeleteProblem == nil)
+        model.sheet = nil
+        #expect(model.visibleDeleteProblem != nil)
+    }
+
+    /// iOS drops the second of two alerts. The one on screen stays, also when a more pressing one arrives.
+    @Test func answersOnTheListComeOneAfterTheOther() async {
+        let model = await openModel()
+        model.projectProblem = ProjectProblem(naming: ProjectNaming(place: .list, name: "Shop"), reason: .unconfirmed)
+        #expect(model.listAlert == .project)
+        model.copyProblem = CopyProblem(secret: Fixture.stripe, failure: .network)
+        model.deleteProblem = DeleteProblem(secret: Fixture.stripe, failure: nil)
+        #expect(model.listAlert == .project, "an alert on screen was replaced")
+        #expect(model.visibleDeleteProblem == nil)
+        model.projectProblem = nil
+        #expect(model.visibleDeleteProblem != nil)
+        #expect(model.visibleCopyProblem == nil)
+        model.visibleDeleteProblem = nil
+        #expect(model.visibleCopyProblem != nil)
+        model.visibleCopyProblem = nil
+        #expect(model.listAlert == nil)
+    }
+
+    @Test func anAnswerWaitsForAQuestionAndForASheet() async {
+        let model = await openModel()
+        model.askToDelete(Fixture.stripe.id)
+        model.copyProblem = CopyProblem(secret: Fixture.stripe, failure: .network)
+        #expect(model.listAlert == nil, "the delete question is on screen")
+        model.deleteTarget = nil
+        #expect(model.listAlert == .copy)
+        // A form that comes back after an unlock opens in the same moment, before the alert was on screen.
+        model.openCreate()
+        #expect(model.listAlert == nil)
+        model.sheet = nil
+        #expect(model.listAlert == .copy)
+    }
+
+    /// The refresh that runs already fails, and so does the one of the check. The question must come back.
+    @Test func aCheckWithoutAnAnswerKeepsTheQuestion() async {
+        let (asked, gate) = (Gate(), Gate())
+        let isHeld = OSAllocatedUnfairLock(initialState: false)
+        let sent = sent
+        let backend = FakeBackend { request in
+            switch request {
+            case .login: return Reply.login()
+            case .project(let edit): sent.withLock { $0.append(edit) }; return Reply.error("unknown_write")
+            case .catalog where isHeld.withLock({ $0 }):
+                await asked.open(); await gate.wait()
+                return Reply.error("network")
+            default: return Reply.catalog(Catalog(projects: [Fixture.cafe], secrets: []))
+            }
+        }
+        let store = VaultStore(credentials: FakeCredentialStore(saved: Credential(token: "0.test", region: .us)),
+                               deviceAuthenticator: FakeDeviceAuthenticator(), makeConnection: backend.factory)
+        let model = AppModel(store: store)
+        model.enterForeground()
+        await model.restore()
+        await save("Shop", in: model)
+        let problem = model.projectProblem
+        isHeld.withLock { $0 = true }
+        async let refresh = model.refresh()
+        await asked.wait()
+        model.projectProblem = nil
+        async let check: Void = model.checkProject(ProjectNaming(place: .list, name: "Shop"))
+        await gate.open()
+        #expect(await refresh == false)
+        await check
+        #expect(model.projectProblem == problem)
+    }
+}

@@ -814,6 +814,7 @@ private final class Vault: Sendable {
         async let delete: Void = model.delete(Fixture.stripe)
         await sent.wait()
         model.sheet = .settings
+        model.isSheetOnScreen = true
         await gate.open()
         await delete
         #expect(model.deleteProblem != nil)

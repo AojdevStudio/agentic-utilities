@@ -195,7 +195,7 @@ extension AppModel {
 
     /// The sheet can also close by a swipe, which does not clear the draft.
     func sheetClosed() {
-        isSheetGone = sheet == nil
+        isSheetOnScreen = false
         if sheet != .edit, edit != nil { cancelEdit() }
     }
 
@@ -218,7 +218,8 @@ extension AppModel {
 
     /// Validates, then sends the edit once. Never retries.
     func saveEdit() async {
-        guard !isSaving, !isCheckingEdit, var draft = edit, draft.canSave, case .unlocked(let catalog) = store.phase else { return }
+        guard !isSaving, !isCheckingEdit, !isFormWaitingForProject, var draft = edit, draft.canSave,
+              case .unlocked(let catalog) = store.phase else { return }
         let change: SecretEdit
         do throws(NewSecret.Invalid) {
             change = try draft.validated(in: catalog)

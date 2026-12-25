@@ -656,10 +656,10 @@ import XCTest
             app.launchArguments = ["-appearance.darkMode", mode]
             launch("saved")
             unlock()
-            let show = app.buttons["Show Sidebar"].firstMatch
-            try XCTSkipUnless(show.exists, "an iPhone has a menu instead")
-            show.tap()
+            try XCTSkipIf(app.buttons["project-filter"].exists, "an iPhone has a menu instead")
             let project = element("sidebar-project")
+            // A wide iPad shows the sidebar already.
+            if !project.exists { app.buttons["Show Sidebar"].firstMatch.tap() }
             XCTAssertTrue(project.waitForExistence(timeout: patience))
             project.tap()
             XCTAssertTrue(app.navigationBars.staticTexts["Example Alpha"].firstMatch.waitForExistence(timeout: patience))

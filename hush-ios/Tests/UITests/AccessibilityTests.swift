@@ -30,7 +30,9 @@ import XCTest
         try audit("connect")
         _ = reach(app.secureTextFields["token-field"])
         try audit("connect-token")
-        _ = reach(element("region-picker"))
+        let region = reach(element("region-picker"))
+        let spoken = "\(region.label) \(region.value as? String ?? "")"
+        XCTAssertTrue(spoken.contains("Region") && spoken.contains("United States"), "VoiceOver says only: \(spoken)")
         try audit("connect-region")
 
         app.terminate()

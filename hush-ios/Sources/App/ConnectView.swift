@@ -61,7 +61,7 @@ struct ConnectView: View {
                         // Side by side, the name of the region is cut off at the largest sizes.
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Region").accessibilityHidden(true)
-                            regionPicker.labelsHidden().accessibilityLabel("Region")
+                            regionPicker.labelsHidden().accessibilityLabel("Region").accessibilityValue(region.name)
                         }
                     } else {
                         regionPicker

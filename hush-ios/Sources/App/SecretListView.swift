@@ -66,12 +66,16 @@ struct SecretListView: View {
         if pinned.isEmpty {
             Section { rowList(rows, sharedKeys: sharedKeys) }
         } else {
-            Section("Pinned") { rowList(pinned, sharedKeys: sharedKeys) }
+            Section { rowList(pinned, sharedKeys: sharedKeys) } header: { header("Pinned") }
             let others = rows.filter { !model.isPinned($0.id) }
             if !others.isEmpty {
-                Section("Other secrets") { rowList(others, sharedKeys: sharedKeys) }
+                Section { rowList(others, sharedKeys: sharedKeys) } header: { header("Other secrets") }
             }
         }
+    }
+
+    private func header(_ title: LocalizedStringKey) -> some View {
+        Text(title).foregroundStyle(Color.hushSecondary)
     }
 
     private func rowList(_ rows: [SecretSummary], sharedKeys: Set<String>) -> some View {
@@ -94,7 +98,7 @@ struct SecretListView: View {
             .swipeActions(edge: .leading) { pinButton(secret).tint(.hushFill) }
             .swipeActions(edge: .trailing) {
                 // No destructive role: it removes the row before the question is answered.
-                deleteButton(secret).tint(.red)
+                deleteButton(secret).tint(.hushDangerFill)
                 editButton(secret).tint(.hushFill)
             }
             .contextMenu {

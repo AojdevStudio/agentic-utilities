@@ -79,18 +79,14 @@ struct ValueField<Field: Hashable>: View {
         .tint(.hushFill)
         .disabled(isFrozen)
         .accessibilityIdentifier("\(identifier)-paste")
-        Group {
-            Button("Generate") { generate(recipe ?? ValueRecipe()) }
-                .disabled(isFrozen)
-                .accessibilityIdentifier("\(identifier)-generate")
-            Button(isHidden ? "Show" : "Hide") { isHidden.toggle() }
-                .disabled(text.isEmpty && !isHidden)
-                .accessibilityIdentifier("\(identifier)-hide")
-        }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        // The accent on its own pale fill stays under 4.5:1.
-        .foregroundStyle(Color(uiColor: .label))
+        Button("Generate") { generate(recipe ?? ValueRecipe()) }
+            .hushQuietButton()
+            .disabled(isFrozen)
+            .accessibilityIdentifier("\(identifier)-generate")
+        Button(isHidden ? "Show" : "Hide") { isHidden.toggle() }
+            .hushQuietButton()
+            .disabled(text.isEmpty && !isHidden)
+            .accessibilityIdentifier("\(identifier)-hide")
     }
 
     @ViewBuilder

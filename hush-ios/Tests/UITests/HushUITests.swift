@@ -650,14 +650,33 @@ import XCTest
         }
     }
 
+    /// The project that was tapped in the sidebar of an iPad. iOS fills it with the accent and writes in white.
+    func testTheChosenProjectCanBeRead() throws {
+        for mode in ["YES", "NO"] {
+            app.launchArguments = ["-appearance.darkMode", mode]
+            launch("saved")
+            unlock()
+            let show = app.buttons["Show Sidebar"].firstMatch
+            try XCTSkipUnless(show.exists, "an iPhone has a menu instead")
+            show.tap()
+            let project = element("sidebar-project")
+            XCTAssertTrue(project.waitForExistence(timeout: patience))
+            project.tap()
+            XCTAssertTrue(app.navigationBars.staticTexts["Example Alpha"].firstMatch.waitForExistence(timeout: patience))
+            attachScreenshot("sidebar-chosen-\(mode == "YES" ? "dark" : "light")")
+            let light = brightness(of: project)
+            XCTAssertTrue(mode == "YES" ? light < 0.4 : light > 0.7, "dark: \(mode), \(light)")
+            app.terminate()
+        }
+    }
+
     /// From 0, black, to 1, white. The mean over the whole element. Without a picture it is neither.
     private func brightness(of element: XCUIElement) -> CGFloat {
         guard element.exists, !element.frame.isEmpty else { return .nan }
         let image = element.screenshot().image
-        var pixel: [UInt8] = [0, 0, 0, 0]
-        let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        guard let context, let cgImage = image.cgImage else { return .nan }
+        guard let context, let cgImage = image.cgImage, let pixel = context.data?.assumingMemoryBound(to: UInt8.self) else { return .nan }
         context.interpolationQuality = .medium
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         return (CGFloat(pixel[0]) + CGFloat(pixel[1]) + CGFloat(pixel[2])) / 765

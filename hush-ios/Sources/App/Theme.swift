@@ -35,6 +35,9 @@ extension Color {
             : UIColor(red: 0xC2 / 255, green: 0x11 / 255, blue: 0x1C / 255, alpha: 1)
     })
 
+    /// Fill under the white text of the Delete swipe action, in both modes.
+    static let hushDangerFill = Color(red: 0xC2 / 255, green: 0x11 / 255, blue: 0x1C / 255)
+
     /// Behind the selected row. The full accent would hide the buttons in the row, which have that color too.
     static let hushSelection = Color(uiColor: UIColor {
         $0.userInterfaceStyle == .dark
@@ -93,7 +96,22 @@ private struct FilledButton: ViewModifier {
     }
 }
 
+/// A small button beside a field. The accent on its own pale fill stays under 4.5:1.
+private struct QuietButton: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .foregroundStyle(isEnabled ? Color(uiColor: .label) : Color.hushSecondary)
+    }
+}
+
 extension View {
+    /// A second-rank action. Put `disabled` after it.
+    func hushQuietButton() -> some View { modifier(QuietButton()) }
+
     /// The main action of a screen. Put `disabled` after it.
     func hushFilledButton() -> some View { modifier(FilledButton()) }
 

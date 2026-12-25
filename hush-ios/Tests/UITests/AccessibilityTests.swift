@@ -30,11 +30,17 @@ import XCTest
         try audit("connect")
         _ = reach(app.secureTextFields["token-field"])
         try audit("connect-token")
+        _ = reach(element("region-picker"))
+        try audit("connect-region")
 
         app.terminate()
         launch("longText", arguments)
         XCTAssertTrue(app.buttons["add-button"].waitForExistence(timeout: patience))
         try audit("list")
+        element("secret-row").swipeRight()
+        app.buttons["Pin"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: patience))
+        try audit("list-pinned")
 
         let long = app.descendants(matching: .any).matching(identifier: "secret-row")
             .matching(NSPredicate(format: "label BEGINSWITH 'AN_EXAMPLE_KEY'")).firstMatch
@@ -111,17 +117,15 @@ import XCTest
         }
     }
 
-    /// The audit does not say what these are about. Color passes on every screen, the rest on named screens only.
+    /// The audit does not say what these are about, so each kind is known on named screens only.
     private func isKnownWithoutElement(_ type: XCUIAccessibilityAuditType, on screen: String) -> Bool {
         let isPad = min(app.frame.width, app.frame.height) > 600
         switch type {
-        // Text behind a sheet, or a control that is off.
-        case .contrast: return true
         // On an iPad a form is a card. The audit reads the text around it, which iOS keeps from VoiceOver while the
         // card is up. The same form gives another number of findings with something else behind it.
         case .elementDetection: return isPad && ["edit", "add", "add-value", "settings"].contains(screen)
         // A long key that the title bar cuts, and lines that scroll under an edge. The number changes from run to run.
-        case .textClipped: return isPad && ["connect-token", "secret-hidden", "secret-shown", "settings"].contains(screen)
+        case .textClipped: return isPad && ["connect-token", "connect-region", "secret-hidden", "secret-shown", "settings"].contains(screen)
         default: return false
         }
     }

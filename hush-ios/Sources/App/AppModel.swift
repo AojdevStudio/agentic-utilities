@@ -282,9 +282,10 @@ extension SessionPhase {
     func forget() async {
         forgetFailure = nil
         lock()
-        unfinished = nil
         do throws(VaultFailure) {
             try await store.forget()
+            // Until here the token can still be used, and then an unknown delete still needs its name.
+            unfinished = nil
             isReplacingToken = false
             unlockFailure = nil
             pins = []

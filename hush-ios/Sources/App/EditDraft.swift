@@ -170,6 +170,8 @@ extension AppModel {
     func beginEdit(_ id: SecretID) {
         guard !isDeleting, sheet == nil, let secret = store.phase.catalog?.secret(id) else { return }
         guard !isDeleteOnTheWay(id) else {
+            // An older Edit that still waits must not open instead of this one.
+            editRequest = nil
             deleteProblem = DeleteProblem(secret: secret, failure: nil)
             return
         }

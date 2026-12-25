@@ -669,6 +669,17 @@ private final class Vault: Sendable {
         #expect(model.editRequest == nil)
     }
 
+    /// Edit on a secret whose delete is on its way only says so. An older Edit does not open behind that.
+    @Test func anEditOfASecretOnItsWayOutDropsAnOlderEdit() async {
+        let model = await openModel()
+        model.deletesOnTheWay = [Fixture.stripe.id]
+        model.editRequest = SecretID(UUID())
+        model.beginEdit(Fixture.stripe.id)
+        #expect(model.editRequest == nil)
+        #expect(model.sheet == nil)
+        #expect(model.listAlert == .delete)
+    }
+
     /// The Lock button erases typed text. A delete that may still arrive is named after the unlock.
     @Test func theLockButtonKeepsTheNameOfAnUnknownDelete() async {
         let (sent, gate) = (Gate(), Gate())

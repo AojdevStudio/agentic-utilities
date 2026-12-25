@@ -25,5 +25,19 @@ if not candidates: raise SystemExit("No available "+family+" simulator")
 print(max(candidates)[1])
 ' "$family")
   result=".build/results/${family}-$(date -u +%Y%m%dT%H%M%SZ).xcresult"
-  xcodebuild test -project Hush.xcodeproj -scheme Hush     -destination "platform=iOS Simulator,id=$destination"     -derivedDataPath .build/DerivedData -resultBundlePath "$result"     CODE_SIGN_IDENTITY='-' CODE_SIGN_STYLE=Automatic
- done
+  settings=(-project Hush.xcodeproj -scheme Hush -destination "platform=iOS Simulator,id=$destination"
+    -derivedDataPath .build/DerivedData CODE_SIGN_IDENTITY='-' CODE_SIGN_STYLE=Automatic)
+  # A new simulator works on its first start for minutes. One look at the screen can take half a minute then,
+  # and the first screen tests fail. So it starts before the build, and the tests wait for a quiet machine.
+  xcrun simctl boot "$destination" 2>/dev/null || true
+  xcodebuild build-for-testing "${settings[@]}"
+  xcrun simctl bootstatus "$destination" -b >/dev/null
+  cores=$(sysctl -n hw.ncpu)
+  for _ in {1..30}; do
+    load=$(LC_ALL=C sysctl -n vm.loadavg | awk '{print $2}')
+    if awk -v load="$load" -v cores="$cores" 'BEGIN { exit !(load < cores) }'; then break; fi
+    sleep 10
+  done
+  echo "test.sh: load $load on $cores cores, testing on $family"
+  xcodebuild test-without-building "${settings[@]}" -resultBundlePath "$result"
+done

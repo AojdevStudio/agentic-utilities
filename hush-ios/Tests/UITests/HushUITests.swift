@@ -5,9 +5,9 @@ import XCTest
 @MainActor final class HushUITests: XCTestCase {
     private lazy var app = XCUIApplication()
 
-    /// The longest wait for something that must appear. A shared CI runner can take ten seconds for one
-    /// query, and a wait ends as soon as the element shows, so a passing run does not get slower.
-    private let patience: TimeInterval = 20
+    /// The longest wait for something that must appear. A shared CI runner can stand still for most
+    /// of a minute, and a wait ends as soon as the element shows, so a passing run does not get slower.
+    private let patience: TimeInterval = 60
 
     private func launch(_ scenario: String) {
         continueAfterFailure = false

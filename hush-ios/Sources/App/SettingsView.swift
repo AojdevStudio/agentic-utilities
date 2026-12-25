@@ -73,5 +73,7 @@ struct SettingsView: View {
                 Text("Hush locks and deletes the token from this device. Secrets in Bitwarden do not change.")
             }
         }
+        // A sheet that is open does not follow the window behind it.
+        .preferredColorScheme(darkMode ? .dark : .light)
     }
 }

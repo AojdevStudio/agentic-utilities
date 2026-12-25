@@ -111,7 +111,7 @@ import XCTest
         }
     }
 
-    /// The audit does not say what these are about, so each one is known for named screens only.
+    /// The audit does not say what these are about. Color passes on every screen, the rest on named screens only.
     private func isKnownWithoutElement(_ type: XCUIAccessibilityAuditType, on screen: String) -> Bool {
         let isPad = min(app.frame.width, app.frame.height) > 600
         switch type {

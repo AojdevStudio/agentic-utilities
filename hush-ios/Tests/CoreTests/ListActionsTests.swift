@@ -161,6 +161,25 @@ import UIKit
         #expect(model.copyProblem == nil)
     }
 
+    /// Another app copied while a copy waits, and iOS said nothing. The next tap on the same row is a new copy.
+    @Test func aTapAfterACopyByAnotherAppCopiesAgain() async {
+        let (sent, gate) = (Gate(), Gate())
+        let model = await openModel { _ in
+            await sent.open(); await gate.wait()
+            return Reply.detail(Fixture.stripeDetail)
+        }
+        async let first: Void = model.copyValue(of: Fixture.stripe.id)
+        await sent.wait()
+        pasteboard.string = "from another app"
+        async let second: Void = model.copyValue(of: Fixture.stripe.id)
+        for _ in 0 ..< 20 { await Task.yield() }
+        await gate.open()
+        await first
+        await second
+        #expect(pasteboard.string == Fixture.stripeDetail.value)
+        #expect(model.copiedSecret == Fixture.stripe.id)
+    }
+
     /// The value before must not end its 30 seconds in the middle of a newer copy and take that one with it.
     @Test func aNewCopyTakesTheOneBeforeOffThePasteboard() async {
         let (sent, gate) = (Gate(), Gate())
@@ -273,9 +292,26 @@ import UIKit
         }
         model.selection = Fixture.stripe.id
         await model.loadDetail(Fixture.stripe.id)
+        model.isRevealed = true
         value.withLock { $0 = "rotated" }
         await model.copyValue(of: Fixture.stripe.id)
         #expect(pasteboard.string == "rotated")
+        // The secret beside the list shows that version too, masked, so its own Copy cannot bring the old one back.
+        #expect(!model.isRevealed)
+        #expect(model.copiedSecret == Fixture.stripe.id)
+        model.copyValue()
+        #expect(pasteboard.string == "rotated")
+    }
+
+    /// The version on screen is the one that was copied, so nothing on screen changes.
+    @Test func aRowCopyOfTheSameVersionLeavesTheOpenSecretAlone() async {
+        let model = await openModel()
+        model.selection = Fixture.stripe.id
+        await model.loadDetail(Fixture.stripe.id)
+        model.isRevealed = true
+        await model.copyValue(of: Fixture.stripe.id)
+        #expect(model.isRevealed)
+        #expect(model.copiedSecret == Fixture.stripe.id)
     }
 
     /// The mark of one row has nothing to do with a newer version of another one.

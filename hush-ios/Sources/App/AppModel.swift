@@ -175,6 +175,8 @@ extension SessionPhase {
     @ObservationIgnored var savesOnTheWay: [SecretID: Int] = [:]
     /// Deletes that wait for their reply, also across a lock.
     var deletesOnTheWay: Set<SecretID> = []
+    /// Projects whose reply is not in. A lock does not call them back, so they stay here.
+    @ObservationIgnored var projectsOnTheWay: [ProjectNaming] = []
     var projectNaming: ProjectNaming?
     var isNamingProject = false { didSet { updateListAlert() } }
     var projectProblem: ProjectProblem? { didSet { updateListAlert() } }
@@ -599,7 +601,8 @@ extension SessionPhase {
         guard sheet == .create, !isSaving, !isDeleteOnTheWay(secret.id), let catalog = store.phase.catalog else { return }
         let patch = SecretPatch(
             target: secret,
-            note: draft.note.allSatisfy(\.isWhitespace) ? nil : draft.note,
+            // The same check as in Save. A character can look like a space and still hold an accent.
+            note: draft.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : draft.note,
             value: draft.value.isEmpty ? nil : draft.value,
             isValueHidden: draft.isValueHidden && !draft.value.isEmpty
         )

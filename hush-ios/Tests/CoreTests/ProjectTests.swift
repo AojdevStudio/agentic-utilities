@@ -161,6 +161,34 @@ import UIKit
         #expect(model.projectProblem?.reason == .failure(.network))
     }
 
+    /// The first request still runs after a lock. Neither Refresh nor a new try may send the project again.
+    @Test func aProjectThatStillRunsAfterALockIsNotSentAgain() async {
+        let (left, gate) = (Gate(), Gate())
+        let model = await openModel(hold: { await left.open(); await gate.wait() }, projects: { [Fixture.infra, Fixture.cafe] })
+        async let first: Void = save("Shop", in: model)
+        await left.wait()
+        model.enterBackground()
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(model.projectProblem?.reason == .unconfirmed)
+        model.projectProblem = nil
+        await model.checkProject(ProjectNaming(place: .list, name: "Shop"))
+        #expect(model.projectProblem?.reason == .unconfirmed, "the reply is not in yet")
+        model.projectProblem = nil
+        await save("shop", in: model)
+        #expect(sent.withLock { $0.count } == 1)
+        #expect(model.projectProblem?.reason == .unconfirmed)
+
+        await gate.open()
+        await first
+        model.projectProblem = nil
+        await model.checkProject(ProjectNaming(place: .list, name: "Shop"))
+        #expect(model.projectProblem?.reason == .notFound)
+        model.projectProblem = nil
+        await save("Shop", in: model)
+        #expect(sent.withLock { $0.count } == 2)
+    }
+
     /// Hush locked before the answer. After the unlock it says so, unless the list shows the project.
     @Test(arguments: [true, false])
     func aProjectOnItsWayIsNamedAfterTheUnlock(arrived: Bool) async {

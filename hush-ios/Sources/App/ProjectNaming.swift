@@ -95,12 +95,16 @@ extension AppModel {
             $0.id != naming.id && $0.name.localizedCaseInsensitiveCompare(naming.name) == .orderedSame
         }
         guard !isTaken else { return showProjectProblem(.sameName, of: sent) }
+        // Sent before a lock and still running. A second one would make the same project twice.
+        guard !isOnTheWay(naming) else { return showProjectProblem(.unconfirmed, of: sent) }
         let started = epoch
         // Nothing is chosen until the answer is clear. A lost one must not leave the secret in the project before.
         let (before, patch) = (projectOfForm(naming.place), edit?.patch)
         setProject(nil, in: sent)
         sentProject = sent
+        projectsOnTheWay.append(naming)
         let outcome = await store.saveProject(ProjectEdit(id: naming.id, name: naming.name))
+        projectsOnTheWay.firstIndex(of: naming).map { _ = projectsOnTheWay.remove(at: $0) }
         guard started == epoch else {
             // Hush locked while this waited for its turn. Nothing left, so nothing is unknown.
             guard case .rejected = outcome, let waiting = unfinished?.project,
@@ -121,6 +125,13 @@ extension AppModel {
             showProjectProblem(.failure(failure), of: sent)
         case .unconfirmed:
             showProjectProblem(.unconfirmed, of: sent)
+        }
+    }
+
+    /// The same request, whichever screen asked.
+    private func isOnTheWay(_ naming: ProjectNaming) -> Bool {
+        projectsOnTheWay.contains {
+            $0.id == naming.id && $0.name.localizedCaseInsensitiveCompare(naming.name) == .orderedSame
         }
     }
 
@@ -162,10 +173,12 @@ extension AppModel {
         // A refresh that already runs can have asked before the save. This one asks after it.
         while isRefreshing, started == epoch, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         guard started == epoch else { return }
+        // A list that was asked for before the reply is in proves nothing about it.
+        let isStillRunning = isOnTheWay(naming)
         let isAnswered = await refresh()
         guard started == epoch else { return }
         guard isAnswered, let catalog = store.phase.catalog else { return showProjectProblem(.unconfirmed, of: sent) }
-        if !naming.isDone(in: catalog) { showProjectProblem(.notFound, of: sent) }
+        if !naming.isDone(in: catalog) { showProjectProblem(isStillRunning ? .unconfirmed : .notFound, of: sent) }
     }
 }
 

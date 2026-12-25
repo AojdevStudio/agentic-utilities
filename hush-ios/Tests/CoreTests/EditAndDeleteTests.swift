@@ -222,9 +222,12 @@ private final class Vault: Sendable {
         model.openCreate()
         model.draft.value = "typed value"
         model.draft.isValueHidden = true
+        // Swift counts a space with an accent as white space, but it is typed text.
+        model.draft.note = " \u{0301}"
         await model.editInstead(Fixture.stripe)
         await model.editInstead(Fixture.stripe)
         #expect(model.edit?.newValue == "typed value")
+        #expect(model.edit?.note == " \u{0301}")
         #expect(model.edit?.isValueHidden == true)
     }
 

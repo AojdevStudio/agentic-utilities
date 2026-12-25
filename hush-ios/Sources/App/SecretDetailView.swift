@@ -124,6 +124,7 @@ private struct DetailFields: View {
 
             Section {
                 Button(model.isDeleting ? "Deleting" : "Delete secret", role: .destructive) { model.askToDelete(detail.id) }
+                    .foregroundStyle(model.isDeleting ? Color.hushSecondary : Color.hushDanger)
                     .disabled(model.isDeleting)
                     .accessibilityIdentifier("delete-button")
             }

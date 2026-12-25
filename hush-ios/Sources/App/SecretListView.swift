@@ -84,6 +84,8 @@ struct SecretListView: View {
             Group {
                 if selectsInPlace {
                     row.tag(secret.id)
+                        .environment(\.backgroundProminence, .standard)
+                        .listRowBackground(model.selection == secret.id ? Color.hushSelection : Color.hushBackground)
                 } else {
                     // The copy button takes the place of the arrow.
                     NavigationLink(value: secret.id) { row }.navigationLinkIndicatorVisibility(.hidden)
@@ -281,6 +283,8 @@ struct SecretRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(secret.key)
                 .font(.body.monospaced())
+                // Not `.primary`: a selected row turns that white.
+                .foregroundStyle(Color(uiColor: .label))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 .truncationMode(.middle)
             HStack(spacing: 8) {

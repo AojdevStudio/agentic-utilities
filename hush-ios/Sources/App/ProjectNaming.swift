@@ -105,6 +105,8 @@ extension AppModel {
         guard !isTaken else { return showProjectProblem(.sameName, of: sent) }
         // Sent before a lock and still running. A second one would make the same project twice.
         if var running = onTheWay(naming) {
+            // As below: the person asked for a new project, so the secret must not go to the one from before.
+            setProject(nil, in: sent)
             running.place = naming.place
             return showProjectProblem(.unconfirmed, of: SentProject(naming: running, sheet: projectNamingSheet))
         }

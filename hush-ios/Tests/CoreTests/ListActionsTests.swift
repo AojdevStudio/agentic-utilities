@@ -181,6 +181,12 @@ import UIKit
         model.copyPlain("KEY", as: .key)
         model.selection = nil
         #expect(model.copiedText == nil, "another secret would say it")
+        model.copyPlain("KEY", as: .key)
+        model.clipboardChanged()
+        #expect(model.copiedText == .key, "nothing else was copied")
+        pasteboard.string = "from another app"
+        model.clipboardChanged()
+        #expect(model.copiedText == nil)
         model.copyNote("a note")
         pasteboard.string = "from another app"
         model.clipboardChanged()

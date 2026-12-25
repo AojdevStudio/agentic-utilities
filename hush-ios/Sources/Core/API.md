@@ -38,7 +38,7 @@ struct Catalog: Hashable, Sendable {
 }
 ```
 
-`matching` is pure. It trims the query. An empty query keeps every row. A row matches when its key, or the name of one of its projects, contains the query. Case and diacritics are ignored. `project` keeps only rows in that project. Two secrets with the same key stay two rows with two IDs.
+`matching` is pure. It trims the query. An empty query keeps every row. A row matches when each word of the query is in its key or in the name of one of its projects, so two words can match in different places. A word of four or more characters also matches the start of the ID. Case and diacritics are ignored. `project` keeps only rows in that project. Two secrets with the same key stay two rows with two IDs.
 
 ```swift
 struct SecretDetail: Identifiable, Hashable, Sendable {

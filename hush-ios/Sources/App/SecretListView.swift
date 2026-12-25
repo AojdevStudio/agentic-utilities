@@ -48,7 +48,9 @@ struct SecretListView: View {
     @ViewBuilder
     private func list(rows: [SecretSummary], sharedKeys: Set<String>) -> some View {
         if selectsInPlace {
-            List(selection: $model.selection) { sections(rows: rows, sharedKeys: sharedKeys) }
+            // The tint of the list fills the selected row. A background of our own brings up a square frame.
+            List(selection: $model.selection) { sections(rows: rows, sharedKeys: sharedKeys).tint(.hushTint) }
+                .tint(.hushSelection)
         } else {
             List { sections(rows: rows, sharedKeys: sharedKeys) }
         }
@@ -89,7 +91,6 @@ struct SecretListView: View {
                 if selectsInPlace {
                     row.tag(secret.id)
                         .environment(\.backgroundProminence, .standard)
-                        .listRowBackground(model.selection == secret.id ? Color.hushSelection : Color.hushBackground)
                 } else {
                     // The copy button takes the place of the arrow.
                     NavigationLink(value: secret.id) { row }.navigationLinkIndicatorVisibility(.hidden)

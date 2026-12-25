@@ -220,6 +220,20 @@ import UIKit
         await first
     }
 
+    /// The project was sent from the list before a lock and still runs. A form that asks for it too must not keep
+    /// the project it had, or Save would put the secret there.
+    @Test(arguments: [ProjectNaming.Place.add, .edit])
+    func aFormThatAsksForARunningProjectHasNoneChosen(place: ProjectNaming.Place) async {
+        let model = await openModel()
+        model.projectsOnTheWay = [RunningProject(vault: model.store.vaultIdentity, naming: ProjectNaming(place: .list, name: "Shop"))]
+        await open(place, in: model)
+        #expect(chosen(place, in: model) != nil)
+        await save("Shop", place: place, in: model)
+        #expect(sent.withLock { $0.isEmpty })
+        #expect(model.projectProblem?.naming == ProjectNaming(place: place, name: "Shop"))
+        #expect(chosen(place, in: model) == nil)
+    }
+
     /// A project that still runs in the vault of the old token has nothing to do with the new one.
     @Test func aRunningProjectDoesNotHoldBackAnotherVault() async {
         let model = await openModel()

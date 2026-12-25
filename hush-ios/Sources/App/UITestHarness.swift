@@ -164,7 +164,8 @@ private final class FakeServer: Sendable {
         guard !isReadOnly else { return reply(error: "read_only") }
         return state.withLock { state in
             let id = project.id?.rawValue ?? UUID()
-            // Bitwarden answers a rename of an unknown project with "not found".
+            // Bitwarden answers a rename of an unknown project with "not found". The bridge calls every refusal
+            // of a project save `read_only`, see its contract.
             guard project.id == nil || state.projects.contains(where: { $0.id == id }) else { return reply(error: "read_only") }
             state.projects.removeAll { $0.id == id }
             state.projects.append((id, project.name))

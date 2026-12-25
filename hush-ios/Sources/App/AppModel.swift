@@ -120,6 +120,8 @@ extension SessionPhase {
     /// A key, an ID or a note that was copied a moment ago.
     private(set) var copiedText: CopiedText?
     @ObservationIgnored private var copiedTextNotice: Task<Void, Never>?
+    /// The clipboard as it was right after that copy.
+    @ObservationIgnored private(set) var copiedTextChange = 0
     /// A copy from the list that waits for its value.
     var copying: SecretID?
     /// Bumped by every copy and by a lock, so a value that arrives later is dropped.
@@ -567,6 +569,7 @@ extension SessionPhase {
     /// The label of that text says "Copied" for two seconds, or until something else is copied.
     func showCopied(_ text: CopiedText) {
         copiedText = text
+        copiedTextChange = clipboard.changeCount
         copiedTextNotice?.cancel()
         copiedTextNotice = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))

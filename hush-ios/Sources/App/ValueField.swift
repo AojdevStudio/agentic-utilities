@@ -124,6 +124,8 @@ struct ValueField<Field: Hashable>: View {
 
     private func generate(_ next: ValueRecipe) {
         guard !isFrozen else { return }
+        // On an iPhone the keyboard would cover the length and the symbols.
+        focus.wrappedValue = nil
         recipe = next
         text = next.makeValue()
     }

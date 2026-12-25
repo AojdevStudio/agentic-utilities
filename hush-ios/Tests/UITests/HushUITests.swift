@@ -361,6 +361,8 @@ import XCTest
         XCTAssertEqual(value.value as? String, "line-one\nline-two")
         replace.tap()
         XCTAssertTrue(app.steppers["draft-value-length"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: patience), "it covers the length and the symbols")
+        XCTAssertTrue(app.switches["draft-value-symbols"].firstMatch.isHittable)
         let made = value.value as? String ?? ""
         XCTAssertEqual(made.count, 32)
         app.buttons["draft-value-generate"].tap()

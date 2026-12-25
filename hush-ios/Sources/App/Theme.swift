@@ -16,8 +16,8 @@ extension Color {
     /// Text on a button that is filled with the accent. White on cyan cannot be read.
     static let hushOnTint = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
 
-    /// Fill of the Paste button. iOS writes on it in white in both modes, so dark mode needs a deeper cyan.
-    static let hushPasteTint = Color(uiColor: UIColor {
+    /// Fill under text that iOS writes in white in both modes: Paste and the swipe actions. Dark mode needs a deeper cyan.
+    static let hushFill = Color(uiColor: UIColor {
         $0.userInterfaceStyle == .dark
             ? UIColor(red: 0x0E / 255, green: 0x74 / 255, blue: 0x90 / 255, alpha: 1)
             : UIColor(red: 0x6D / 255, green: 0x28 / 255, blue: 0xD9 / 255, alpha: 1)

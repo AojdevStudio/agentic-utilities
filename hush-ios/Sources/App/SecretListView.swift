@@ -91,11 +91,11 @@ struct SecretListView: View {
                     NavigationLink(value: secret.id) { row }.navigationLinkIndicatorVisibility(.hidden)
                 }
             }
-            .swipeActions(edge: .leading) { pinButton(secret).tint(.hushTint) }
+            .swipeActions(edge: .leading) { pinButton(secret).tint(.hushFill) }
             .swipeActions(edge: .trailing) {
                 // No destructive role: it removes the row before the question is answered.
                 deleteButton(secret).tint(.red)
-                editButton(secret).tint(.hushTint)
+                editButton(secret).tint(.hushFill)
             }
             .contextMenu {
                 Button { Task { await model.copyValue(of: secret.id) } } label: { Label("Copy value", systemImage: "doc.on.doc") }

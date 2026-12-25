@@ -96,19 +96,17 @@ import XCTest
     }
 
     private func isKnown(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
-        // The list behind a sheet, or text of a control that is off. There is nothing to look up.
-        guard let element = issue.element else { return true }
-        // The audit measures through the glass of the bars, and a title there is cut by design. The whole
-        // key is on the screen below it.
+        // Color measured without a control to look up: text behind a sheet, or a control that is off.
+        guard let element = issue.element else { return issue.auditType == .contrast }
         let isInBar = app.navigationBars.allElementsBoundByIndex.contains { $0.frame.contains(element.frame) }
-            || element.identifier == "list-status"
         switch issue.auditType {
         case .contrast:
-            // Text that is off is pale on purpose. The tinted fill of iOS under Generate is a near miss.
-            return isInBar || !element.isEnabled || element.elementType == .searchField
-                || element.identifier == "draft-value-generate"
-        // One line that scrolls while you type.
-        case .textClipped: return isInBar || [.searchField, .textField].contains(element.elementType)
+            // The audit measures through the glass of the bars. Text that is off is pale on purpose.
+            return isInBar || element.identifier == "list-status" || !element.isEnabled || element.elementType == .searchField
+        case .textClipped:
+            // A title in the bar is cut by design, the whole key is on the screen below it. A field is one
+            // line that scrolls while you type.
+            return isInBar && element.elementType == .staticText || [.searchField, .textField].contains(element.elementType)
         case .sufficientElementDescription: return element.label.hasPrefix("AN_EXAMPLE_KEY")
         default: return false
         }

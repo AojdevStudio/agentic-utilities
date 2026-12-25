@@ -56,7 +56,7 @@ struct LockedView: View {
                         .disabled(isUnlocking)
                         .accessibilityIdentifier("replace-token-button")
                     Button("Forget saved token", role: .destructive) { confirmingForget = true }
-                        .foregroundStyle(Color.hushDanger)
+                        .foregroundStyle(isUnlocking ? Color.hushSecondary : Color.hushDanger)
                         .disabled(isUnlocking)
                         .accessibilityIdentifier("forget-button")
                 }

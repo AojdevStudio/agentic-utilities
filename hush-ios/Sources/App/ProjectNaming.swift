@@ -43,7 +43,7 @@ struct ProjectProblem: Equatable {
         case .failure(let failure): failure.message(in: .vault)
         case .unconfirmed: "\(naming.name) may or may not be saved. Refresh to see if it is there."
         case .sameName: "There is already a project with this name. Use another name."
-        case .longName: "A project name can have \(SecretLimits.key) characters."
+        case .longName: "A project name can have \(SecretLimits.key.characters) characters, or fewer with accents or emoji."
         }
     }
 }
@@ -76,9 +76,11 @@ extension AppModel {
     func saveProject() async {
         guard sentProject == nil, var naming = projectNaming, let catalog = store.phase.catalog else { return }
         projectNaming = nil
+        // The form can close between the tap on Save and here. Its answer belongs to the list then.
+        if sheet == nil { naming.place = .list }
         naming.name = naming.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !naming.name.isEmpty, naming.id.flatMap({ catalog.project($0)?.name }) != naming.name else { return }
-        guard naming.name.unicodeScalars.count <= SecretLimits.key else {
+        guard SecretLimits.key.fits(naming.name) else {
             projectProblem = ProjectProblem(naming: naming, reason: .longName)
             return
         }

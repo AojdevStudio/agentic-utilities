@@ -78,7 +78,7 @@ import Testing
 
     @Test func aNameThatIsTooLongIsNotSent() async {
         let model = await openModel()
-        await save(String(repeating: "x", count: SecretLimits.key + 1), in: model)
+        await save(String(repeating: "x", count: SecretLimits.key.characters + 1), in: model)
         #expect(model.projectProblem?.reason == .longName)
         #expect(sent.withLock { $0.isEmpty })
     }
@@ -185,6 +185,18 @@ import Testing
         await save("Shop", place: .add, in: model)
         #expect(model.projectProblem?.naming.place == .add)
         model.sheet = nil
+        #expect(model.projectProblem?.naming.place == .list)
+    }
+
+    /// The form closed after the tap on Save and before the request began.
+    @Test func aFormThatClosedBeforeTheRequestLeavesItsProblemToTheList() async {
+        let model = await openModel()
+        model.openCreate()
+        model.nameProject(ProjectNaming(place: .add))
+        model.projectNaming?.name = Fixture.infra.name
+        model.sheet = nil
+        await model.saveProject()
+        #expect(model.projectProblem?.reason == .sameName)
         #expect(model.projectProblem?.naming.place == .list)
     }
 

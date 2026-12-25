@@ -39,7 +39,9 @@ import XCTest
         launch("longText", arguments)
         XCTAssertTrue(app.buttons["add-button"].waitForExistence(timeout: patience))
         try audit("list")
-        element("secret-row").swipeRight()
+        // By the menu: after a swipe from a test, iOS 26 does not show the Pin button.
+        element("secret-row").press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Pin"].firstMatch.waitForExistence(timeout: patience))
         app.buttons["Pin"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout: patience))
         try audit("list-pinned")
@@ -108,6 +110,8 @@ import XCTest
         let isInBar = app.navigationBars.allElementsBoundByIndex.contains { $0.frame.contains(element.frame) }
         switch issue.auditType {
         case .contrast:
+            // The button behind Cmd-F cannot be seen, and iOS 26 measures it.
+            if element.elementType == .button, element.label == "Search secrets" { return true }
             // The audit measures through the glass of the bars. Text that is off is pale on purpose.
             return isInBar || element.identifier == "list-status" || !element.isEnabled || element.elementType == .searchField
         case .textClipped:

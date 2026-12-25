@@ -657,7 +657,8 @@ import XCTest
             launch("saved")
             unlock()
             try XCTSkipIf(app.buttons["project-filter"].exists, "an iPhone has a menu instead")
-            let project = element("sidebar-project")
+            // On iOS 26 the first element with that name is the picture, which takes no tap.
+            let project = app.staticTexts.matching(identifier: "sidebar-project").firstMatch
             // A wide iPad shows the sidebar already.
             if !project.exists { app.buttons["Show Sidebar"].firstMatch.tap() }
             XCTAssertTrue(project.waitForExistence(timeout: patience))

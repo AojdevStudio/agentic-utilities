@@ -53,7 +53,7 @@ struct Draft: Equatable {
 
 /// What the person was in the middle of when the app went to the background. The next unlock puts it
 /// back. It lives only in memory, and no view can read it. It never holds a value from the vault.
-private struct Unfinished {
+struct Unfinished {
     /// Where the work belongs. A token that was replaced during a lock can open another vault.
     let vault: VaultIdentity?
     /// Set when the add form was open.
@@ -190,7 +190,7 @@ extension SessionPhase {
     @ObservationIgnored private var isActive = false
     /// The prompt may show by itself once per visit, so a cancelled prompt cannot loop.
     @ObservationIgnored private var canPromptByItself = true
-    @ObservationIgnored private var unfinished: Unfinished?
+    @ObservationIgnored var unfinished: Unfinished?
     /// Bumped whenever the vault view is cleared. Every async call compares against it.
     @ObservationIgnored private(set) var epoch: UInt64 = 0
     /// Bumped for each detail request, so read A finishing after read B is dropped.

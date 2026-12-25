@@ -46,7 +46,8 @@ struct ConnectView: View {
                         .accessibilityIdentifier("token-field")
                     // The system button pastes without the "Allow Paste" question.
                     PasteButton(payloadType: String.self) { copied in
-                        guard let first = copied.first else { return }
+                        // The text can arrive after Connect took the token before it.
+                        guard !model.isConnecting, model.route == .connect, let first = copied.first else { return }
                         model.tokenDraft = first.trimmingCharacters(in: .whitespacesAndNewlines)
                     }
                     .buttonBorderShape(.capsule)

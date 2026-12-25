@@ -85,7 +85,11 @@ extension AppModel {
         let sent = SentProject(naming: naming, sheet: sheetGeneration)
         sentProject = sent
         let outcome = await store.saveProject(ProjectEdit(id: naming.id, name: naming.name))
-        guard started == epoch else { return }
+        guard started == epoch else {
+            // Hush locked while this waited for its turn. Nothing left, so nothing is unknown.
+            if case .rejected = outcome, unfinished?.project?.name == naming.name { unfinished?.project = nil }
+            return
+        }
         sentProject = nil
         let isFormOpen = naming.place != .list && sent.sheet == sheetGeneration
         switch outcome {

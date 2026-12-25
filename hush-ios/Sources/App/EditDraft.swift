@@ -252,7 +252,11 @@ extension AppModel {
         let outcome = await store.update(change)
         let others = savesOnTheWay[draft.id, default: 1] - 1
         savesOnTheWay[draft.id] = others > 0 ? others : nil
-        guard started == epoch else { return }
+        guard started == epoch else {
+            // Hush locked while this waited for its turn. Nothing left, so nothing is unknown.
+            if case .rejected = outcome, others == 0, unfinished?.edit?.id == draft.id { unfinished?.edit?.patch.isUnconfirmed = false }
+            return
+        }
         isSaving = false
         switch outcome {
         case .saved(let saved):
@@ -358,7 +362,11 @@ extension AppModel {
         sentDelete = secret
         let outcome = await store.delete(secret)
         deletesOnTheWay.remove(secret.id)
-        guard started == epoch else { return }
+        guard started == epoch else {
+            // Hush locked while this waited for its turn. Nothing left, so nothing is unknown.
+            if case .rejected = outcome, unfinished?.delete?.id == secret.id { unfinished?.delete = nil }
+            return
+        }
         // The reply is in, so a lock from here on must not call this delete unknown.
         sentDelete = nil
         defer { if started == epoch { isDeleting = false } }

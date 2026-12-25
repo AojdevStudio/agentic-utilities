@@ -390,4 +390,60 @@ import Testing
         await gate.open()
         await save
     }
+
+    /// Hush locks while a write waits behind a slow refresh. It never left, so nothing may be called unknown.
+    @Test(arguments: ["delete", "project", "edit"])
+    func aWriteThatNeverLeftIsNotCalledUnknown(kind: String) async {
+        let (asked, gate) = (Gate(), Gate())
+        let lists = OSAllocatedUnfairLock(initialState: 0)
+        let writes = OSAllocatedUnfairLock(initialState: 0)
+        let backend = FakeBackend { request in
+            switch request {
+            case .login: return Reply.login()
+            case .read: return Reply.detail(Fixture.stripeDetail)
+            case .catalog:
+                if lists.withLock({ $0 += 1; return $0 }) == 2 { await asked.open(); await gate.wait() }
+                return Reply.catalog(Catalog(projects: [Fixture.infra, Fixture.cafe], secrets: [Fixture.stripe]))
+            default:
+                writes.withLock { $0 += 1 }
+                return Reply.error("unknown_write")
+            }
+        }
+        let store = VaultStore(credentials: FakeCredentialStore(saved: Credential(token: "0.test", region: .us)),
+                               deviceAuthenticator: FakeDeviceAuthenticator(), makeConnection: backend.factory)
+        let model = AppModel(store: store)
+        model.enterForeground()
+        await model.restore()
+        if kind == "edit" {
+            model.selection = Fixture.stripe.id
+            await model.loadDetail(Fixture.stripe.id)
+            model.beginEdit(Fixture.stripe.id)
+            model.changeEdit(\.note, to: "mine")
+        }
+        let refresh = Task { await model.refresh() }
+        await asked.wait()
+        let write = Task {
+            switch kind {
+            case "delete": await model.delete(Fixture.stripe)
+            case "project": await save("Shop", in: model)
+            default: await model.saveEdit()
+            }
+        }
+        for _ in 0 ..< 20 { await Task.yield() }
+        model.enterBackground()
+        await gate.open()
+        _ = await refresh.value
+        await write.value
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(writes.withLock { $0 } == 0)
+        #expect(model.deleteProblem == nil)
+        #expect(model.projectProblem == nil)
+        if kind == "edit" {
+            #expect(model.sheet == .edit)
+            #expect(model.edit?.note == "mine")
+            #expect(model.edit?.notice == nil)
+            #expect(model.edit?.canSave == true)
+        }
+    }
 }

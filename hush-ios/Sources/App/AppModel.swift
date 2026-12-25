@@ -126,6 +126,7 @@ extension SessionPhase {
             defer { updateListAlert() }
             if sheet != oldValue {
                 sheetGeneration &+= 1
+                isAskingToDiscard = false
                 // The form that would show it is gone, so the list does.
                 projectProblem?.naming.place = .list
             }
@@ -168,6 +169,10 @@ extension SessionPhase {
     var isNamingProject = false { didSet { updateListAlert() } }
     var projectProblem: ProjectProblem? { didSet { updateListAlert() } }
     var sentProject: SentProject?
+    /// The unknown project that is looked for right now. A lock meanwhile keeps its name.
+    var checkedProject: ProjectNaming?
+    /// Cancel asks about typed text. An answer to a project waits for that.
+    var isAskingToDiscard = false
     private(set) var isRefreshing = false
     private(set) var vaultFailure: VaultFailure?
 
@@ -319,7 +324,7 @@ extension SessionPhase {
             if isSaving { editing?.patch.isUnconfirmed = true }
         }
         let unknownDelete = sentDelete ?? deleteProblem.flatMap { $0.failure == nil ? $0.secret : nil }
-        let unknownProject = sentProject?.naming ?? projectProblem.flatMap { $0.reason == .unconfirmed ? $0.naming : nil }
+        let unknownProject = sentProject?.naming ?? checkedProject ?? projectProblem.flatMap { $0.reason == .unconfirmed ? $0.naming : nil }
         return Unfinished(
             draft: sheet == .create && !isSaving ? draft : nil, edit: editing, delete: unknownDelete,
             project: unknownProject, selection: selection
@@ -398,22 +403,30 @@ extension SessionPhase {
         isNamingProject = false
         projectProblem = nil
         sentProject = nil
+        checkedProject = nil
         vaultFailure = nil
         selection = nil
         detail = .idle
         isRevealed = false
     }
 
+    /// The one place that decides what comes up over the list. A sheet goes first, then a question that the
+    /// person opened, then the answers, one at a time. An edit form that waits for its secret comes last.
     private func updateListAlert() {
         let waiting: [ListAlert?] = [
             deleteProblem == nil ? nil : .delete, copyProblem == nil ? nil : .copy,
             projectProblem?.naming.place == .list ? .project : nil,
         ]
-        let isShownStill = listAlert != nil && waiting.contains(listAlert)
-        if !isSheetGone { listAlert = nil } else if !isShownStill {
-            listAlert = deleteTarget == nil && !isNamingProject ? waiting.compactMap(\.self).first : nil
+        if !isSheetGone || isAskingOnList {
+            listAlert = nil
+        } else if listAlert == nil || !waiting.contains(listAlert) {
+            listAlert = waiting.compactMap(\.self).first
         }
+        openRequestedEdit()
     }
+
+    /// The delete question or the question for a project name.
+    var isAskingOnList: Bool { deleteTarget != nil || isNamingProject }
 
     // MARK: Vault
 

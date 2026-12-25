@@ -74,7 +74,9 @@ struct EditSecretView: View {
             .interactiveDismissDisabled(model.isSaving || hasTypedText)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    DiscardButton(hasTypedText: hasTypedText, identifier: "edit-cancel") { model.cancelEdit() }
+                    DiscardButton(
+                        hasTypedText: hasTypedText, identifier: "edit-cancel", isAsking: $model.isAskingToDiscard
+                    ) { model.cancelEdit() }
                         .disabled(model.isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {

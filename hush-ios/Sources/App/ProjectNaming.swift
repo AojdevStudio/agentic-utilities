@@ -56,6 +56,8 @@ extension AppModel {
     /// Asks for a name. One project is saved at a time, so a second Save cannot make the same one twice.
     func nameProject(_ naming: ProjectNaming) {
         guard sentProject == nil else { return }
+        // An Edit that still waits for its secret gives way to what the person opened since.
+        editRequest = nil
         projectNaming = naming
         isNamingProject = true
     }
@@ -105,6 +107,8 @@ extension AppModel {
     /// Looks whether an unknown save arrived. It only reads. Without an answer the question stays.
     func checkProject(_ naming: ProjectNaming) async {
         let (started, form) = (epoch, sheetGeneration)
+        checkedProject = naming
+        defer { if started == epoch { checkedProject = nil } }
         // A refresh that already runs can have asked before the save. This one asks after it.
         while isRefreshing, started == epoch, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         guard started == epoch else { return }
@@ -130,8 +134,12 @@ struct ProjectNamingAlerts: ViewModifier {
 
     private var hasProblem: Binding<Bool> {
         Binding(
-            get: { model.projectProblem?.naming.place == place && (place != .list || model.listAlert == .project) },
-            set: { if !$0 { model.projectProblem = nil } }
+            get: {
+                guard model.projectProblem?.naming.place == place else { return false }
+                return place == .list ? model.listAlert == .project : !model.isAskingToDiscard
+            },
+            // A form that closes reports this late. By then the problem can belong to the list.
+            set: { if !$0, model.projectProblem?.naming.place == place { model.projectProblem = nil } }
         )
     }
 

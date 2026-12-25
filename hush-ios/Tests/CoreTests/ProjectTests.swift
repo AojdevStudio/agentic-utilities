@@ -34,6 +34,8 @@ import Testing
 
     private func save(_ name: String, id: ProjectID? = nil, place: ProjectNaming.Place = .list, in model: AppModel) async {
         model.nameProject(ProjectNaming(place: place, id: id, name: name))
+        // The alert closes before its Save button acts.
+        model.isNamingProject = false
         await model.saveProject()
     }
 
@@ -219,6 +221,71 @@ import Testing
         #expect(model.listAlert == nil)
         model.sheet = nil
         #expect(model.listAlert == .copy)
+    }
+
+    /// "Try again" closes one alert and opens the question in the same moment. Nothing may come between them.
+    @Test func aQuestionGoesBeforeAnAnswerThatWaits() async {
+        let model = await openModel()
+        model.projectProblem = ProjectProblem(naming: ProjectNaming(place: .list, name: "Shop"), reason: .sameName)
+        model.deleteProblem = DeleteProblem(secret: Fixture.stripe, failure: nil)
+        model.projectProblem = nil
+        model.nameProject(ProjectNaming(place: .list, name: "Shop"))
+        #expect(model.isNamingProject)
+        #expect(model.listAlert == nil, "two alerts at once, iOS drops one")
+        model.isNamingProject = false
+        #expect(model.listAlert == .delete)
+    }
+
+    /// The form waits until the alert is gone. iOS drops a sheet that comes up beside an alert.
+    @Test func aFormThatWaitsForItsSecretWaitsForAnAlertToo() async {
+        let model = await openModel()
+        model.selection = Fixture.stripe.id
+        model.editRequest = Fixture.stripe.id
+        model.copyProblem = CopyProblem(secret: Fixture.stripe, failure: .network)
+        await model.loadDetail(Fixture.stripe.id)
+        #expect(model.sheet == nil)
+        #expect(model.listAlert == .copy)
+        model.visibleCopyProblem = nil
+        #expect(model.sheet == .edit)
+        #expect(model.listAlert == nil)
+        model.cancelEdit()
+
+        // What the person opens later replaces it.
+        model.editRequest = Fixture.stripe.id
+        model.nameProject(ProjectNaming(place: .list))
+        model.isNamingProject = false
+        #expect(model.sheet == nil)
+    }
+
+    /// Hush locked while it looked for the project. The name is not lost.
+    @Test func aCheckThatALockCutsShortKeepsTheName() async {
+        let (asked, gate) = (Gate(), Gate())
+        let lists = OSAllocatedUnfairLock(initialState: 0)
+        let backend = FakeBackend { request in
+            switch request {
+            case .login: return Reply.login()
+            case .project: return Reply.error("unknown_write")
+            default:
+                if lists.withLock({ $0 += 1; return $0 }) == 2 { await asked.open(); await gate.wait() }
+                return Reply.catalog(Catalog(projects: [Fixture.cafe], secrets: [Fixture.stripe]))
+            }
+        }
+        let store = VaultStore(credentials: FakeCredentialStore(saved: Credential(token: "0.test", region: .us)),
+                               deviceAuthenticator: FakeDeviceAuthenticator(), makeConnection: backend.factory)
+        let model = AppModel(store: store)
+        model.enterForeground()
+        await model.restore()
+        await save("Shop", in: model)
+        model.projectProblem = nil
+        let check = Task { await model.checkProject(ProjectNaming(place: .list, name: "Shop")) }
+        await asked.wait()
+        model.enterBackground()
+        await gate.open()
+        await check.value
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(model.projectProblem?.naming.name == "Shop")
+        #expect(model.projectProblem?.reason == .unconfirmed)
     }
 
     /// The refresh that runs already fails, and so does the one of the check. The question must come back.

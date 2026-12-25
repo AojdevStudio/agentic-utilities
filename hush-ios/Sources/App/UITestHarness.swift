@@ -26,13 +26,15 @@ enum UITestHarness {
         case changedElsewhere
         /// Like `saved`, but a delete takes 40 seconds and its reply is lost.
         case lateDelete
+        /// Like `saved`, but with names, a value and a note that are far longer than a screen is wide.
+        case longText
 
         /// Which device prompt the user cancels, counted from 1.
         var cancelledLoad: Int? {
             switch self {
             case .cancelledUnlock: 1
             case .cancelledReturn: 2
-            case .fresh, .saved, .lostCreateReply, .lostWriteReply, .readOnly, .changedElsewhere, .lateDelete: nil
+            case .fresh, .saved, .lostCreateReply, .lostWriteReply, .readOnly, .changedElsewhere, .lateDelete, .longText: nil
             }
         }
     }
@@ -86,9 +88,15 @@ private final class FakeServer: Sendable {
         changesOnce = OSAllocatedUnfairLock(initialState: scenario == .changedElsewhere ? "note from someone else" : nil)
         let alpha = UUID()
         let beta = UUID()
+        let long = scenario == .longText
+        let longRow = Row(
+            key: "AN_EXAMPLE_KEY_THAT_GOES_ON_FOR_MUCH_LONGER_THAN_ANY_PHONE_IS_WIDE",
+            value: (1 ... 40).map { "placeholder-line-\($0)-" + String(repeating: "x", count: 60) }.joined(separator: "\n"),
+            note: String(repeating: "A placeholder note that keeps going. ", count: 30), projectID: beta
+        )
         state = OSAllocatedUnfairLock(initialState: State(
-            projects: [(alpha, "Example Alpha"), (beta, "Example Beta")],
-            rows: [
+            projects: [(alpha, "Example Alpha"), (beta, long ? "Example Beta with a project name that is far too long for one line" : "Example Beta")],
+            rows: (long ? [longRow] : []) + [
                 Row(key: "EXAMPLE_TOKEN", value: "placeholder-one", note: "placeholder note", projectID: alpha),
                 Row(key: "EXAMPLE_TOKEN", value: "placeholder-two", note: "", projectID: alpha),
                 Row(key: "EXAMPLE_TOKEN", value: "placeholder-three", note: "", projectID: beta),

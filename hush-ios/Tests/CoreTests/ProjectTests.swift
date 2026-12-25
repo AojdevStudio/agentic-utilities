@@ -257,26 +257,68 @@ import Testing
         #expect(model.projectProblem?.reason == (arrived ? nil : .unconfirmed))
     }
 
-    /// The question about one project waits behind a form. A problem of that form must not push it out.
-    @Test func aQuestionBehindAFormComesBack() async {
+    /// One project is unknown at a time. A form that wants another one hears about the first.
+    @Test func aQuestionThatWaitsBehindAFormComesFirst() async {
         let (left, gate) = (Gate(), Gate())
         let model = await openModel(failure: "unknown_write", hold: { await left.open(); await gate.wait() })
         async let save: Void = save("Shop", in: model)
         await left.wait()
-        model.openCreate()
+        await open(.add, in: model)
         await gate.open()
         await save
-        #expect(model.projectProblem?.naming.name == "Shop")
-        model.nameProject(ProjectNaming(place: .add, name: Fixture.infra.name))
-        model.isNamingProject = false
-        await model.saveProject()
-        #expect(model.projectProblem?.reason == .sameName)
-        model.projectProblem = nil
-        #expect(model.projectProblem?.naming.name == "Shop")
         #expect(model.projectProblem?.naming.place == .list)
-        model.lock()
-        #expect(model.projectProblem == nil)
-        #expect(model.waitingProjectProblem == nil)
+        model.nameProject(ProjectNaming(place: .add))
+        #expect(!model.isNamingProject)
+        #expect(model.projectProblem?.naming == ProjectNaming(place: .add, name: "Shop"))
+        #expect(model.draft.projectID == Fixture.cafe.id, "the form did not ask for that one")
+        #expect(sent.withLock { $0.count } == 1)
+    }
+
+    /// While Hush looks for a project nobody can start another one, so there is never a second question.
+    @Test func noProjectStartsWhileHushLooksForOne() async throws {
+        let model = await openModel(failure: "unknown_write")
+        await save("Shop", in: model)
+        let naming = try #require(model.projectProblem?.naming)
+        model.projectProblem = nil
+        model.checkedProject = naming
+        model.nameProject(ProjectNaming(place: .list))
+        #expect(!model.isNamingProject)
+        await model.checkProject(naming)
+        #expect(!model.isProjectBusy)
+    }
+
+    /// A rename, or a project of the list, is not about the form that is open or came back.
+    @Test func aRenameLeavesTheProjectOfAFormAlone() async throws {
+        let (left, gate) = (Gate(), Gate())
+        let model = await openModel(hold: { await left.open(); await gate.wait() })
+        async let save: Void = save("Bakery", id: Fixture.cafe.id, in: model)
+        await left.wait()
+        await open(.add, in: model)
+        model.enterBackground()
+        await gate.open()
+        await save
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(model.sheet == .create)
+        #expect(model.projectProblem?.naming.place == .list)
+        #expect(model.listAlert == nil, "it waits until the form is gone")
+        #expect(model.draft.projectID == Fixture.cafe.id)
+        model.projectProblem = nil
+        await self.save("Bakery", id: Fixture.cafe.id, place: .add, in: model)
+        #expect(model.draft.projectID == Fixture.cafe.id)
+    }
+
+    /// Cmd-S works beside an alert. The secret must not leave before the project is clear.
+    @Test func aFormDoesNotSaveWhileItAsksForAName() async {
+        let model = await openModel()
+        await open(.add, in: model)
+        model.changeDraft(\.key, to: "KEY")
+        model.changeDraft(\.value, to: "value")
+        model.nameProject(ProjectNaming(place: .add))
+        await model.saveDraft()
+        #expect(model.sheet == .create)
+        #expect(!model.isSaving)
+        #expect(model.store.pendingCreate == nil)
     }
 
     /// The form that would show the problem can close by itself. The list shows it then.

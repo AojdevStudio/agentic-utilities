@@ -31,6 +31,7 @@ struct ProjectProblem: Equatable {
     var title: String {
         switch reason {
         case .unconfirmed: "Hush could not confirm the project"
+        case .notFound where naming.id != nil: "The project still has its old name"
         case .notFound: "Bitwarden does not show \(naming.name)"
         case .failure, .sameName: "\(naming.name) was not saved"
         case .longName: "This name is too long"
@@ -42,10 +43,10 @@ struct ProjectProblem: Equatable {
         case .failure(.readOnly):
             "Your access token cannot change projects here. In Bitwarden, give its machine account write access, then try again."
         case .failure(let failure): failure.message(in: .vault)
-        case .unconfirmed where naming.place != .list:
+        case .unconfirmed where naming.place != .list && naming.id == nil:
             "\(naming.name) may or may not be saved. Refresh, then choose the project for this secret."
         case .unconfirmed: "\(naming.name) may or may not be saved. Refresh to see if it is there."
-        case .notFound: "It was probably not saved. Try again."
+        case .notFound: "\(naming.name) was probably not saved. Try again."
         case .sameName: "There is already a project with this name. Use another name."
         case .longName: "A project name can have \(SecretLimits.key.characters.formatted()) characters, fewer with accents, emoji or other alphabets."
         }
@@ -122,9 +123,9 @@ extension AppModel {
         }
     }
 
-    /// Only in the form that asked, while it is open.
+    /// A new project, and only in the form that asked, while it is open.
     private func setProject(_ project: ProjectID?, in sent: SentProject) {
-        guard sent.sheet == sheetGeneration else { return }
+        guard sent.naming.id == nil, sent.sheet == sheetGeneration else { return }
         switch sent.naming.place {
         case .list: break
         case .add: changeDraft(\.projectID, to: project)
@@ -133,12 +134,14 @@ extension AppModel {
     }
 
     /// On the form that asked, or on the list once that form is gone.
-    private func showProjectProblem(_ reason: ProjectProblem.Reason, of sent: SentProject) {
+    func placed(_ sent: SentProject) -> ProjectNaming {
         var naming = sent.naming
         if sent.sheet != sheetGeneration { naming.place = .list }
-        // A question that waits behind the form comes back after this one.
-        if let waiting = projectProblem, waiting.reason == .unconfirmed { waitingProjectProblem = waiting }
-        projectProblem = ProjectProblem(naming: naming, reason: reason)
+        return naming
+    }
+
+    private func showProjectProblem(_ reason: ProjectProblem.Reason, of sent: SentProject) {
+        projectProblem = ProjectProblem(naming: placed(sent), reason: reason)
     }
 
     /// Looks whether an unknown save arrived. It only reads. Without an answer the question stays.

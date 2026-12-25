@@ -177,17 +177,7 @@ extension SessionPhase {
     var deletesOnTheWay: Set<SecretID> = []
     var projectNaming: ProjectNaming?
     var isNamingProject = false { didSet { updateListAlert() } }
-    var projectProblem: ProjectProblem? {
-        didSet {
-            if projectProblem == nil, let waiting = waitingProjectProblem {
-                waitingProjectProblem = nil
-                projectProblem = waiting
-            }
-            updateListAlert()
-        }
-    }
-    /// An unknown project whose question nobody saw yet, because a form had one of its own.
-    @ObservationIgnored var waitingProjectProblem: ProjectProblem?
+    var projectProblem: ProjectProblem? { didSet { updateListAlert() } }
     var sentProject: SentProject?
     /// The unknown project that is looked for right now. A lock meanwhile keeps its name.
     var checkedProject: ProjectNaming?
@@ -352,8 +342,8 @@ extension SessionPhase {
             if isSaving { editing?.patch.isUnconfirmed = true }
         }
         let unknownDelete = sentDelete ?? deleteProblem.flatMap { $0.failure == nil ? $0.secret : nil }
-        let unknownProject = sentProject?.naming ?? checkedProject
-            ?? [projectProblem, waitingProjectProblem].compactMap(\.self).first { $0.reason == .unconfirmed }?.naming
+        let unknownProject = sentProject.map(placed) ?? checkedProject
+            ?? projectProblem.flatMap { $0.reason == .unconfirmed ? $0.naming : nil }
         return Unfinished(
             vault: store.vaultIdentity, draft: isDraftUnsent ? draft : nil, edit: editing, delete: unknownDelete,
             project: unknownProject, selection: selection
@@ -389,11 +379,13 @@ extension SessionPhase {
     /// A project that the vault does not show yet may still be on its way.
     private func resumeProject(_ project: ProjectNaming?, in catalog: Catalog) {
         guard var naming = project, !naming.isDone(in: catalog) else { return }
-        naming.place = switch sheet {
+        // A question of the list waits there. It is not about the form that came back.
+        let form: ProjectNaming.Place = switch sheet {
         case .create: .add
         case .edit: .edit
         case .settings, nil: .list
         }
+        if naming.place != form { naming.place = .list }
         projectProblem = ProjectProblem(naming: naming, reason: .unconfirmed)
     }
 
@@ -432,7 +424,6 @@ extension SessionPhase {
         copyProblem = nil
         projectNaming = nil
         isNamingProject = false
-        waitingProjectProblem = nil
         projectProblem = nil
         sentProject = nil
         checkedProject = nil
@@ -610,7 +601,7 @@ extension SessionPhase {
 
     /// Validates, then sends the create once. Never retries.
     func saveDraft() async {
-        guard !isSaving, !isFormWaitingForProject, case .unlocked(let catalog) = store.phase else { return }
+        guard !isSaving, !isFormWaitingForProject, !isNamingProject, case .unlocked(let catalog) = store.phase else { return }
         let note = draft.note.isEmpty ? nil : draft.note
         let secret: NewSecret
         do throws(NewSecret.Invalid) {

@@ -220,6 +220,38 @@ import UIKit
         await first
     }
 
+    /// A project that still runs in the vault of the old token has nothing to do with the new one.
+    @Test func aRunningProjectDoesNotHoldBackAnotherVault() async {
+        let model = await openModel()
+        let other = VaultIdentity(region: .eu, organizationID: UUID())
+        model.projectsOnTheWay = [RunningProject(vault: other, naming: ProjectNaming(place: .list, name: "Shop"))]
+        await save("Shop", in: model)
+        #expect(sent.withLock { $0.count } == 1)
+        #expect(model.projectProblem == nil)
+    }
+
+    /// Cmd-S works beside an alert. The secret must not go to the project from before while Hush says that
+    /// the new one was not saved.
+    @Test(arguments: [ProjectNaming.Place.add, .edit])
+    func saveWaitsForTheMessageAboutAProject(place: ProjectNaming.Place) async {
+        let model = await openModel(failure: "read_only")
+        await open(place, in: model)
+        if place == .add {
+            model.changeDraft(\.key, to: "KEY")
+            model.changeDraft(\.value, to: "value")
+        } else {
+            model.changeEdit(\.note, to: "mine")
+        }
+        await save("Shop", place: place, in: model)
+        #expect(model.projectProblem?.naming.place == place)
+        if place == .add { await model.saveDraft() } else { await model.saveEdit() }
+        #expect(model.sheet == (place == .add ? .create : .edit))
+        #expect(!model.isSaving && model.store.pendingCreate == nil)
+        #expect(model.edit?.notice == nil)
+        model.projectProblem = nil
+        #expect(!model.isAsking(in: place))
+    }
+
     /// Hush locked before the answer. After the unlock it says so, unless the list shows the project.
     @Test(arguments: [true, false])
     func aProjectOnItsWayIsNamedAfterTheUnlock(arrived: Bool) async {

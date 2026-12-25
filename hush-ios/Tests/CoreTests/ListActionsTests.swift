@@ -178,6 +178,14 @@ import UIKit
         model.copyValue()
         model.copyValue()
         #expect(model.copies == copies + 2)
+        model.copyPlain("KEY", as: .key)
+        model.selection = nil
+        #expect(model.copiedText == nil, "another secret would say it")
+        model.copyNote("a note")
+        pasteboard.string = "from another app"
+        model.clipboardChanged()
+        #expect(model.copiedText == nil)
+        model.copyNote("a note")
         model.lock()
         #expect(model.copiedText == nil)
     }

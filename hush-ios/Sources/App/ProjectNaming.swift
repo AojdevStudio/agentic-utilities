@@ -14,6 +14,12 @@ struct ProjectNaming: Equatable {
     }
 }
 
+/// A project save that still runs, also after a lock. Another vault can have a project of the same name.
+struct RunningProject: Equatable {
+    let vault: VaultIdentity?
+    let naming: ProjectNaming
+}
+
 /// A project save that waits for its reply.
 struct SentProject: Equatable {
     let naming: ProjectNaming
@@ -107,9 +113,10 @@ extension AppModel {
         let (before, patch) = (projectOfForm(naming.place), edit?.patch)
         setProject(nil, in: sent)
         sentProject = sent
-        projectsOnTheWay.append(naming)
+        let running = RunningProject(vault: store.vaultIdentity, naming: naming)
+        projectsOnTheWay.append(running)
         let outcome = await store.saveProject(ProjectEdit(id: naming.id, name: naming.name))
-        projectsOnTheWay.firstIndex(of: naming).map { _ = projectsOnTheWay.remove(at: $0) }
+        projectsOnTheWay.firstIndex(of: running).map { _ = projectsOnTheWay.remove(at: $0) }
         guard started == epoch else {
             // Hush locked while this waited for its turn. Nothing left, so nothing is unknown.
             guard case .rejected = outcome, let waiting = unfinished?.project,
@@ -136,8 +143,9 @@ extension AppModel {
     /// A request that still runs for the same new name, or for any name of the same project.
     private func onTheWay(_ naming: ProjectNaming) -> ProjectNaming? {
         projectsOnTheWay.first {
-            $0.id == naming.id && (naming.id != nil || $0.name.localizedCaseInsensitiveCompare(naming.name) == .orderedSame)
-        }
+            $0.vault == store.vaultIdentity && $0.naming.id == naming.id
+                && (naming.id != nil || $0.naming.name.localizedCaseInsensitiveCompare(naming.name) == .orderedSame)
+        }?.naming
     }
 
     private func projectOfForm(_ place: ProjectNaming.Place) -> ProjectID? {

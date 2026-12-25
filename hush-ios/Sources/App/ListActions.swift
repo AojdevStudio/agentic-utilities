@@ -72,6 +72,7 @@ extension AppModel {
     func clipboardChanged() {
         if copying != nil || copyProblem != nil && listAlert != .copy, clipboard.changeCount != copyStartedAt { hideCopied() }
         if copiedSecret != nil, !clipboard.holdsOurs { copiedSecret = nil }
+        if copiedText == .note, !clipboard.holdsOurs { hideCopied() }
     }
 
     // MARK: Pins

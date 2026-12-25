@@ -102,6 +102,8 @@ extension SessionPhase {
             guard selection != oldValue else { return }
             isRevealed = false
             if editRequest != selection { editRequest = nil }
+            // The labels that say "Copied" belong to the secret from before.
+            if selection != oldValue { copiedText = nil }
             if detail.id != selection {
                 detailGeneration &+= 1
                 detail = .idle
@@ -183,8 +185,8 @@ extension SessionPhase {
     @ObservationIgnored var savesOnTheWay: [SecretID: Int] = [:]
     /// Deletes that wait for their reply, also across a lock.
     var deletesOnTheWay: Set<SecretID> = []
-    /// Projects whose reply is not in. A lock does not call them back, so they stay here.
-    @ObservationIgnored var projectsOnTheWay: [ProjectNaming] = []
+    /// Projects whose reply is not in, each with its vault. A lock does not call them back, so they stay here.
+    @ObservationIgnored var projectsOnTheWay: [RunningProject] = []
     var projectNaming: ProjectNaming?
     var isNamingProject = false { didSet { updateListAlert() } }
     var projectProblem: ProjectProblem? { didSet { updateListAlert() } }
@@ -520,6 +522,7 @@ extension SessionPhase {
         isRevealed = false
         // The copy is of the version before. Another row keeps its mark.
         if copiedSecret == fetched.id { copiedSecret = nil }
+        copiedText = nil
     }
 
     /// Fetches the selected secret on demand. Skips the fetch when it is already on screen.
@@ -564,6 +567,7 @@ extension SessionPhase {
     /// The label of that text says "Copied" for two seconds, or until something else is copied.
     func showCopied(_ text: CopiedText) {
         copiedText = text
+        copiedTextNotice?.cancel()
         copiedTextNotice = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
             if !Task.isCancelled { self?.copiedText = nil }
@@ -595,6 +599,11 @@ extension SessionPhase {
     func copyTyped(_ text: String) {
         hideCopied()
         clipboard.copy(text)
+    }
+
+    /// A question or a message about a project is over this form. Cmd-S works beside it, so Save waits.
+    func isAsking(in place: ProjectNaming.Place) -> Bool {
+        isNamingProject || isAskingToGenerate || projectProblem?.naming.place == place
     }
 
     // MARK: Add
@@ -647,8 +656,7 @@ extension SessionPhase {
 
     /// Validates, then sends the create once. Never retries.
     func saveDraft() async {
-        guard !isSaving, !isFormWaitingForProject, !isNamingProject, !isAskingToGenerate,
-              case .unlocked(let catalog) = store.phase else { return }
+        guard !isSaving, !isFormWaitingForProject, !isAsking(in: .add), case .unlocked(let catalog) = store.phase else { return }
         let note = draft.note.isEmpty ? nil : draft.note
         let secret: NewSecret
         do throws(NewSecret.Invalid) {

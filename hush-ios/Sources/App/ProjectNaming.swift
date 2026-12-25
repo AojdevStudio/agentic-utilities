@@ -42,6 +42,9 @@ struct ProjectProblem: Equatable {
         switch reason {
         case .failure(.readOnly):
             "Your access token cannot change projects here. In Bitwarden, give its machine account write access, then try again."
+        // The name was checked before, so what is left is the number of projects.
+        case .failure(.invalidInput) where naming.id == nil:
+            "Bitwarden refused another project. Its free plan allows 3, so they may be used up."
         case .failure(let failure): failure.message(in: .vault)
         case .unconfirmed where naming.place != .list && naming.id == nil:
             "\(naming.name) may or may not be saved. Refresh, then choose the project for this secret."

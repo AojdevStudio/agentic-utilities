@@ -226,6 +226,15 @@ import Testing
         }
     }
 
+    /// Bitwarden answers 400 when the plan allows no more projects. "Check the values" would send people the wrong way.
+    @Test func aFullPlanIsNamed() async {
+        let model = await openModel(failure: "invalid_request")
+        await save("Shop", in: model)
+        #expect(model.projectProblem?.message.contains("free plan allows 3") == true)
+        await save("Bakery", id: Fixture.cafe.id, in: model)
+        #expect(model.projectProblem?.message.contains("free plan") == false)
+    }
+
     /// Nothing was made, so the choice from before is still the right one.
     @Test(arguments: [ProjectNaming.Place.add, .edit])
     func aRefusedProjectKeepsTheChoice(place: ProjectNaming.Place) async {

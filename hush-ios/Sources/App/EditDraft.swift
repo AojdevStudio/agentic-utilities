@@ -336,6 +336,7 @@ extension AppModel {
         switch outcome {
         case .deleted:
             if selection == secret.id { selection = nil }
+            pins.remove(secret.id)
         case .rejected(let failure):
             // The list and the open secret were out of date. Show what is there now.
             if failure == .missing || failure == .conflict { await refresh() }

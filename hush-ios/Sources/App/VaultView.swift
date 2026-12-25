@@ -46,7 +46,7 @@ struct VaultView: View {
             }
             .privacyCovered()
         }
-        .modifier(DeleteAlerts(model: model, catalog: catalog))
+        .modifier(VaultAlerts(model: model, catalog: catalog))
     }
 
     /// The compact stack path is the selection: empty, or the one open secret.

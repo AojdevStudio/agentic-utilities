@@ -7,6 +7,7 @@ struct SecretListView: View {
     let catalog: Catalog
     /// iPad selects rows in place for the detail column. iPhone pushes the detail.
     let selectsInPlace: Bool
+    @State private var isSearching = false
 
     /// A filter whose project vanished after a refresh falls back to all projects.
     private var filter: ProjectID? {
@@ -27,11 +28,20 @@ struct SecretListView: View {
             .navigationTitle(title)
             .searchable(
                 text: $model.query,
-                placement: selectsInPlace ? .automatic : .navigationBarDrawer(displayMode: .always),
+                isPresented: $isSearching,
+                // Always in sight. A search box that scrolls away is hard to find again.
+                placement: .navigationBarDrawer(displayMode: .always),
                 prompt: "Search secrets"
             )
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
+            .refreshable { await model.refresh() }
+            .background {
+                Button("Search secrets") { isSearching = true }
+                    .keyboardShortcut("f", modifiers: .command)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
             .toolbar { toolbar(count: rows.count) }
     }
 
@@ -52,28 +62,52 @@ struct SecretListView: View {
         if let failure = model.vaultFailure {
             Section { FailureMessage(failure: failure, context: .vault) }
         }
-        Section {
-            ForEach(rows) { secret in
-                let row = SecretRow(secret: secret, catalog: catalog, showsID: sharedKeys.contains(secret.key))
-                Group {
-                    if selectsInPlace {
-                        row.tag(secret.id)
-                    } else {
-                        NavigationLink(value: secret.id) { row }
-                    }
-                }
-                .swipeActions(edge: .trailing) {
-                    // No destructive role: it removes the row before the question is answered.
-                    deleteButton(secret).tint(.red)
-                    editButton(secret).tint(.hushTint)
-                }
-                .contextMenu {
-                    editButton(secret)
-                    Divider()
-                    deleteButton(secret, role: .destructive)
-                }
+        let pinned = rows.filter { model.isPinned($0.id) }
+        if pinned.isEmpty {
+            Section { rowList(rows, sharedKeys: sharedKeys) }
+        } else {
+            Section("Pinned") { rowList(pinned, sharedKeys: sharedKeys) }
+            let others = rows.filter { !model.isPinned($0.id) }
+            if !others.isEmpty {
+                Section("Other secrets") { rowList(others, sharedKeys: sharedKeys) }
             }
         }
+    }
+
+    private func rowList(_ rows: [SecretSummary], sharedKeys: Set<String>) -> some View {
+        ForEach(rows) { secret in
+            let row = HStack(spacing: 12) {
+                SecretRow(secret: secret, catalog: catalog, showsID: sharedKeys.contains(secret.key))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                CopyRowButton(model: model, secret: secret)
+            }
+            Group {
+                if selectsInPlace {
+                    row.tag(secret.id)
+                } else {
+                    // The copy button takes the place of the arrow.
+                    NavigationLink(value: secret.id) { row }.navigationLinkIndicatorVisibility(.hidden)
+                }
+            }
+            .swipeActions(edge: .leading) { pinButton(secret).tint(.hushTint) }
+            .swipeActions(edge: .trailing) {
+                // No destructive role: it removes the row before the question is answered.
+                deleteButton(secret).tint(.red)
+                editButton(secret).tint(.hushTint)
+            }
+            .contextMenu {
+                Button { Task { await model.copyValue(of: secret.id) } } label: { Label("Copy value", systemImage: "doc.on.doc") }
+                Button { model.copyPlain(secret.key) } label: { Label("Copy key", systemImage: "textformat") }
+                pinButton(secret)
+                Divider()
+                editButton(secret)
+                deleteButton(secret, role: .destructive)
+            }
+        }
+    }
+
+    private func pinButton(_ secret: SecretSummary) -> some View {
+        Button { model.togglePin(secret.id) } label: { PinLabel(isPinned: model.isPinned(secret.id)) }
     }
 
     private func editButton(_ secret: SecretSummary) -> some View {
@@ -130,7 +164,7 @@ struct SecretListView: View {
                 .keyboardShortcut(",", modifiers: .command)
                 .accessibilityIdentifier("settings-button")
             Spacer()
-            Text(model.isRefreshing ? "Refreshing" : "^[\(count) secret](inflect: true)")
+            Text(status(count: count))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -144,6 +178,12 @@ struct SecretListView: View {
         }
     }
 
+    private func status(count: Int) -> LocalizedStringKey {
+        if model.isRefreshing { return "Refreshing" }
+        if model.copiedSecret != nil { return "Copied for 30 seconds" }
+        return "^[\(count) secret](inflect: true)"
+    }
+
     private static func sharedKeys(in catalog: Catalog) -> Set<String> {
         var seen = Set<String>()
         var shared = Set<String>()
@@ -151,6 +191,34 @@ struct SecretListView: View {
             shared.insert(secret.key)
         }
         return shared
+    }
+}
+
+struct PinLabel: View {
+    let isPinned: Bool
+    var body: some View { Label(isPinned ? "Unpin" : "Pin", systemImage: isPinned ? "pin.slash" : "pin") }
+}
+
+/// Copies the value of a row with one tap. A check mark shows for as long as the value can be pasted.
+private struct CopyRowButton: View {
+    let model: AppModel
+    let secret: SecretSummary
+
+    var body: some View {
+        Button { Task { await model.copyValue(of: secret.id) } } label: {
+            Group {
+                if model.copying == secret.id {
+                    ProgressView()
+                } else {
+                    Image(systemName: model.copiedSecret == secret.id ? "checkmark" : "doc.on.doc")
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(model.copiedSecret == secret.id ? "Copied \(secret.key)" : "Copy value of \(secret.key)")
+        .accessibilityIdentifier("row-copy")
     }
 }
 

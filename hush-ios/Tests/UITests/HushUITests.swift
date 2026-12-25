@@ -571,17 +571,26 @@ import XCTest
         rows().matching(NSPredicate(format: "label BEGINSWITH %@", key)).firstMatch
     }
 
-    /// Taps a field and types. A simulator that stands still for a while can drop the tap, so one more is allowed,
-    /// and the log says so. A field that takes no tap fails.
+    /// Taps that gave no focus, in the whole run.
+    private static var lostTaps = 0
+
+    /// Taps a field and types. A simulator that stands still for a while can lose a tap, so one in a whole run is
+    /// repeated, and the log says so. A second one is a field that needs two taps, and that fails.
     private func type(_ text: String, into field: XCUIElement) {
-        let focused = NSPredicate(format: "hasKeyboardFocus == true")
-        for attempt in 1 ... 2 {
+        field.tap()
+        if !hasFocus(field) {
+            Self.lostTaps += 1
+            print("LOST TAP \(Self.lostTaps) on \(field)")
+            XCTAssertEqual(Self.lostTaps, 1, "more than one tap gave no focus in this run")
             field.tap()
-            let expectation = XCTNSPredicateExpectation(predicate: focused, object: field)
-            if XCTWaiter().wait(for: [expectation], timeout: attempt == 1 ? 5 : patience) == .completed { break }
-            print("NO FOCUS after tap \(attempt) on \(field)")
+            XCTAssertTrue(hasFocus(field), "\(field) takes no focus")
         }
         field.typeText(text)
+    }
+
+    private func hasFocus(_ field: XCUIElement) -> Bool {
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
+        return XCTWaiter().wait(for: [focused], timeout: patience) == .completed
     }
 
     private func tapWhenEnabled(_ button: XCUIElement) {

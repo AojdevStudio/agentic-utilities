@@ -51,7 +51,7 @@ private final class Vault: Sendable {
             case .read(let id):
                 if let code = state.readFailure { return Reply.error(code) }
                 return state.secrets.first { $0.id == id }.map(Reply.detail) ?? Reply.error("permission")
-            case .create: return Reply.error("invalid_request")
+            case .create, .project: return Reply.error("invalid_request")
             case .update(let edit):
                 state.writes += 1
                 if case .code(let code) = state.failure { return Reply.error(code) }

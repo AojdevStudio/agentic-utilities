@@ -571,19 +571,22 @@ import XCTest
         rows().matching(NSPredicate(format: "label BEGINSWITH %@", key)).firstMatch
     }
 
+    /// At least two tests type into each of these.
+    private static let fieldsOfManyTests = ["token-field", "draft-key", "draft-value", "draft-note", "edit-key", "edit-note"]
+
     /// Taps that gave no focus, in the whole run.
     private static var lostTaps = 0
 
     /// Taps a field and types. A simulator that stands still for a while can lose a tap, so one in a whole run is
     /// repeated, and the log says so. A second one is a field that needs two taps, and that fails.
-    /// Only one test types into the search box, so there the first lost tap fails.
+    /// So does the first one in a field that only one test types into.
     private func type(_ text: String, into field: XCUIElement) {
         field.tap()
         if !hasFocus(field) {
             Self.lostTaps += 1
             print("LOST TAP \(Self.lostTaps) on \(field)")
             XCTAssertEqual(Self.lostTaps, 1, "more than one tap gave no focus in this run")
-            XCTAssertNotEqual(field.elementType, .searchField, "the search box takes no focus")
+            XCTAssertTrue(Self.fieldsOfManyTests.contains(field.identifier), "\(field) takes no focus")
             field.tap()
             XCTAssertTrue(hasFocus(field), "\(field) takes no focus")
         }

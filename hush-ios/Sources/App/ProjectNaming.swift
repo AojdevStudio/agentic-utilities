@@ -85,6 +85,7 @@ extension AppModel {
     func saveProject() async {
         guard sentProject == nil, var naming = projectNaming, let catalog = store.phase.catalog else { return }
         projectNaming = nil
+        isNamingProject = false
         naming.name = naming.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !naming.name.isEmpty, naming.id.flatMap({ catalog.project($0)?.name }) != naming.name else { return }
         // The form can close between the tap on Save and here, so this counts from the question on.
@@ -149,15 +150,15 @@ extension AppModel {
 
     /// Looks whether an unknown save arrived. It only reads. Without an answer the question stays.
     func checkProject(_ naming: ProjectNaming) async {
-        let (started, form) = (epoch, sheetGeneration)
-        checkedProject = naming
+        let started = epoch
+        let sent = SentProject(naming: naming, sheet: sheetGeneration)
+        checkedProject = sent
         defer { if started == epoch { checkedProject = nil } }
         // A refresh that already runs can have asked before the save. This one asks after it.
         while isRefreshing, started == epoch, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         guard started == epoch else { return }
         let isAnswered = await refresh()
         guard started == epoch else { return }
-        let sent = SentProject(naming: naming, sheet: form)
         guard isAnswered, let catalog = store.phase.catalog else { return showProjectProblem(.unconfirmed, of: sent) }
         if !naming.isDone(in: catalog) { showProjectProblem(.notFound, of: sent) }
     }

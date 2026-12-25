@@ -29,6 +29,8 @@ import Testing
         let model = AppModel(store: store)
         model.enterForeground()
         await model.restore()
+        // The tests below set a failed copy by hand. It counts for the clipboard as it is now.
+        model.copyStartedAt = model.clipboard.changeCount
         return model
     }
 
@@ -289,7 +291,7 @@ import Testing
         await save("Shop", in: model)
         let naming = try #require(model.projectProblem?.naming)
         model.projectProblem = nil
-        model.checkedProject = naming
+        model.checkedProject = SentProject(naming: naming, sheet: model.sheetGeneration)
         model.nameProject(ProjectNaming(place: .list))
         #expect(!model.isNamingProject)
         await model.checkProject(naming)
@@ -315,6 +317,59 @@ import Testing
         model.projectProblem = nil
         await self.save("Bakery", id: Fixture.cafe.id, place: .add, in: model)
         #expect(model.draft.projectID == Fixture.cafe.id)
+    }
+
+    /// Hush locks while it looks for the project of a form that is gone. Another form of the same kind is open.
+    @Test func aCheckForAClosedFormStaysOutOfTheNextOne() async throws {
+        let (asked, gate) = (Gate(), Gate())
+        let isHeld = OSAllocatedUnfairLock(initialState: false)
+        let backend = FakeBackend { request in
+            switch request {
+            case .login: return Reply.login()
+            case .project: return Reply.error("unknown_write")
+            default:
+                if isHeld.withLock({ $0 }) { await asked.open(); await gate.wait() }
+                return Reply.catalog(Catalog(projects: [Fixture.cafe], secrets: []))
+            }
+        }
+        let store = VaultStore(credentials: FakeCredentialStore(saved: Credential(token: "0.test", region: .us)),
+                               deviceAuthenticator: FakeDeviceAuthenticator(), makeConnection: backend.factory)
+        let model = AppModel(store: store)
+        model.enterForeground()
+        await model.restore()
+        model.openCreate()
+        await save("Shop", place: .add, in: model)
+        let naming = try #require(model.projectProblem?.naming)
+        model.projectProblem = nil
+        isHeld.withLock { $0 = true }
+        async let check: Void = model.checkProject(naming)
+        await asked.wait()
+        model.cancelCreate()
+        model.openCreate()
+        model.changeDraft(\.projectID, to: Fixture.cafe.id)
+        model.changeDraft(\.key, to: "KEY")
+        model.enterBackground()
+        isHeld.withLock { $0 = false }
+        await gate.open()
+        await check
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(model.sheet == .create)
+        #expect(model.projectProblem?.naming.place == .list, "it is not about the form that came back")
+        #expect(model.draft.projectID == Fixture.cafe.id)
+    }
+
+    /// Cmd-N and Cmd-comma beside a message would set a sheet that iOS never shows.
+    @Test func aShortcutBesideAMessageOpensNothing() async {
+        let model = await openModel()
+        model.projectProblem = ProjectProblem(naming: ProjectNaming(place: .list, name: "Shop"), reason: .unconfirmed)
+        #expect(model.listAlert == .project)
+        model.openCreate()
+        model.openSettings()
+        #expect(model.sheet == nil)
+        model.projectProblem = nil
+        model.openSettings()
+        #expect(model.sheet == .settings)
     }
 
     /// Cmd-S works beside an alert. The secret must not leave before the project is clear.
@@ -396,7 +451,7 @@ import Testing
         model.deleteTarget = nil
         #expect(model.listAlert == .copy)
         // A form that comes back after an unlock opens in the same moment, before the alert was on screen.
-        model.openCreate()
+        model.sheet = .create
         #expect(model.listAlert == nil)
         model.sheet = nil
         #expect(model.listAlert == .copy)

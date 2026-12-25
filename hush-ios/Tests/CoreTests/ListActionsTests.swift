@@ -230,6 +230,20 @@ import UIKit
         }
     }
 
+    /// It waited behind a form, and another app copied something meanwhile without a word to Hush.
+    @Test func aFailureThatWaitedIsDroppedAfterACopyElsewhere() async {
+        for isCopiedElsewhere in [true, false] {
+            let model = await openModel { _ in Reply.error("network") }
+            model.openCreate()
+            await model.copyValue(of: Fixture.stripe.id)
+            #expect(model.copyProblem != nil)
+            #expect(model.listAlert == nil)
+            if isCopiedElsewhere { pasteboard.string = "from another app" }
+            model.cancelCreate()
+            #expect(model.listAlert == (isCopiedElsewhere ? nil : .copy))
+        }
+    }
+
     @Test func theCopiedMarkGoesAwayWithoutANotice() async throws {
         let model = await openModel()
         await model.copyValue(of: Fixture.stripe.id)

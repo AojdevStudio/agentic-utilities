@@ -180,7 +180,7 @@ extension SessionPhase {
     var projectProblem: ProjectProblem? { didSet { updateListAlert() } }
     var sentProject: SentProject?
     /// The unknown project that is looked for right now. A lock meanwhile keeps its name.
-    var checkedProject: ProjectNaming?
+    var checkedProject: SentProject?
     /// Cancel asks about typed text. An answer to a project waits for that.
     var isAskingToDiscard = false
     private(set) var isRefreshing = false
@@ -342,7 +342,7 @@ extension SessionPhase {
             if isSaving { editing?.patch.isUnconfirmed = true }
         }
         let unknownDelete = sentDelete ?? deleteProblem.flatMap { $0.failure == nil ? $0.secret : nil }
-        let unknownProject = sentProject.map(placed) ?? checkedProject
+        let unknownProject = (sentProject ?? checkedProject).map(placed)
             ?? projectProblem.flatMap { $0.reason == .unconfirmed ? $0.naming : nil }
         return Unfinished(
             vault: store.vaultIdentity, draft: isDraftUnsent ? draft : nil, edit: editing, delete: unknownDelete,
@@ -436,8 +436,10 @@ extension SessionPhase {
     /// The one place that decides what comes up over the list. A sheet goes first, then a question that the
     /// person opened, then the answers, one at a time. An edit form that waits for its secret comes last.
     private func updateListAlert() {
+        // A failed copy that waited is out of date once something else was copied, also by another app.
+        let isCopyCurrent = listAlert == .copy || clipboard.changeCount == copyStartedAt
         let waiting: [ListAlert?] = [
-            deleteProblem == nil ? nil : .delete, copyProblem == nil ? nil : .copy,
+            deleteProblem == nil ? nil : .delete, copyProblem != nil && isCopyCurrent ? .copy : nil,
             projectProblem?.naming.place == .list ? .project : nil,
         ]
         if !isSheetGone || isAskingOnList {
@@ -561,8 +563,15 @@ extension SessionPhase {
 
     // MARK: Add
 
+    /// A keyboard shortcut works beside an alert, and iOS drops a sheet that comes up there.
+    var canOpenSheet: Bool { listAlert == nil && !isAskingOnList }
+
+    func openSettings() {
+        if canOpenSheet { sheet = .settings }
+    }
+
     func openCreate() {
-        guard !isDeleting, case .unlocked(let catalog) = store.phase else { return }
+        guard canOpenSheet, !isDeleting, case .unlocked(let catalog) = store.phase else { return }
         if draft.projectID == nil {
             draft.projectID = projectFilter.flatMap { catalog.project($0)?.id }
                 ?? (catalog.projects.count == 1 ? catalog.projects.first?.id : nil)

@@ -25,12 +25,14 @@ struct ConnectView: View {
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                 }
 
-                Section("Where to get the token") {
+                Section {
                     step(1, "In Bitwarden Secrets Manager, open Machine accounts and pick one, or make a new one.")
                     step(2, "Give it access to your projects. Can read, write lets Hush add and change secrets.")
                     step(3, "Under Access tokens, create one and copy it.")
                     Link(destination: region.webVault) { Label("Open Bitwarden", systemImage: "arrow.up.right.square") }
                         .accessibilityIdentifier("open-bitwarden")
+                } header: {
+                    Text("Where to get the token").foregroundStyle(Color.hushSecondary)
                 }
 
                 Section {

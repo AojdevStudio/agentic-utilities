@@ -182,7 +182,7 @@ struct EditSecretView: View {
         if let invalid = draft.openProblem(in: catalog), cases.contains(invalid) {
             Text(invalid.message)
                 .font(.footnote)
-                .foregroundStyle(.red)
+                .foregroundStyle(Color.hushDanger)
                 .accessibilityIdentifier("edit-error")
         }
     }

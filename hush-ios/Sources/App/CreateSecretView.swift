@@ -123,7 +123,7 @@ struct CreateSecretView: View {
         if let invalid = model.draft.openProblem(in: catalog), cases.contains(invalid) {
             Text(invalid.message)
                 .font(.footnote)
-                .foregroundStyle(.red)
+                .foregroundStyle(Color.hushDanger)
                 .accessibilityIdentifier("draft-error")
         }
     }

@@ -28,6 +28,20 @@ extension Color {
         $0.userInterfaceStyle == .dark ? UIColor(white: 0.70, alpha: 1) : UIColor(white: 0.36, alpha: 1)
     })
 
+    /// Errors and actions that remove something. The red of the system stays under 4.5:1 in small text.
+    static let hushDanger = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark
+            ? UIColor(red: 0xFF / 255, green: 0x7B / 255, blue: 0x72 / 255, alpha: 1)
+            : UIColor(red: 0xC2 / 255, green: 0x11 / 255, blue: 0x1C / 255, alpha: 1)
+    })
+
+    /// Behind the selected row. The full accent would hide the buttons in the row, which have that color too.
+    static let hushSelection = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark
+            ? UIColor(red: 0x0B / 255, green: 0x33 / 255, blue: 0x3B / 255, alpha: 1)
+            : UIColor(red: 0xEC / 255, green: 0xE4 / 255, blue: 0xFB / 255, alpha: 1)
+    })
+
     static let hushCyan = Color(red: 0x22 / 255, green: 0xD3 / 255, blue: 0xEE / 255)
     static let hushPurple = Color(red: 0x8B / 255, green: 0x5C / 255, blue: 0xF6 / 255)
 }

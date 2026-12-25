@@ -55,6 +55,7 @@ struct SettingsView: View {
                     Button("Lock now") { model.lock() }
                         .accessibilityIdentifier("settings-lock")
                     Button("Forget saved token", role: .destructive) { confirmingForget = true }
+                        .foregroundStyle(Color.hushDanger)
                         .accessibilityIdentifier("settings-forget")
                 }
             }

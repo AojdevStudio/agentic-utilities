@@ -23,7 +23,8 @@ jobs:
       matrix:
         family: [iPhone, iPad]
     runs-on: macos-26
-    timeout-minutes: 60
+    # The iPad needs about an hour: the bridge, a new simulator that settles, then every screen test.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

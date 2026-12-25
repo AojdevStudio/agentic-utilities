@@ -91,16 +91,17 @@ nonisolated struct Catalog: Hashable, Sendable {
 
     func project(_ id: ProjectID) -> Project? { projectsByID[id] }
 
-    /// Rows whose key or project name contains `query`, ignoring case and diacritics,
-    /// limited to `project` when one is given.
+    /// Rows where every word of `query` is in the key or a project name, ignoring case and diacritics,
+    /// or starts the ID. Limited to `project` when one is given.
     func matching(query: String, project: ProjectID?) -> [SecretSummary] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
         return secrets.filter { secret in
             if let project, !secret.projectIDs.contains(project) { return false }
-            if needle.isEmpty { return true }
-            if Self.contains(secret.key, needle) { return true }
-            return secret.projectIDs.contains { id in
-                projectsByID[id].map { Self.contains($0.name, needle) } ?? false
+            return words.allSatisfy { word in
+                Self.contains(secret.key, word)
+                    || secret.projectIDs.contains { projectsByID[$0].map { Self.contains($0.name, word) } ?? false }
+                    // Shorter words would find IDs by chance.
+                    || word.count >= 4 && secret.id.rawValue.uuidString.hasPrefix(word.uppercased())
             }
         }
     }
@@ -169,10 +170,10 @@ nonisolated struct NewSecret: Sendable {
         func isFixed(key: String, value: String?, note: String, projectID: ProjectID?, in catalog: Catalog) -> Bool {
             switch self {
             case .emptyKey: !Self.trim(key).isEmpty
-            case .longKey: Self.trim(key).unicodeScalars.count <= SecretLimits.key
+            case .longKey: SecretLimits.key.fits(Self.trim(key))
             case .emptyValue: value?.isEmpty != true
-            case .longValue: (value ?? "").unicodeScalars.count <= SecretLimits.value
-            case .longNote: Self.trim(note).unicodeScalars.count <= SecretLimits.note
+            case .longValue: SecretLimits.value.fits(value ?? "")
+            case .longNote: SecretLimits.note.fits(Self.trim(note))
             case .missingProject, .unknownProject: projectID.flatMap { catalog.project($0) } != nil
             }
         }
@@ -193,18 +194,31 @@ nonisolated struct NewSecret: Sendable {
     }
 }
 
-/// What Bitwarden accepts. The bridge refuses anything else before it sends. See Bridge/contract.md.
+/// The SDK counts characters. The server counts the encrypted text, where accents, emoji and other scripts
+/// take more room.
+nonisolated struct TextLimit: Sendable {
+    let characters: Int
+    let encrypted: Int
+
+    func fits(_ text: String) -> Bool {
+        // "2.<iv>|<text>|<mac>" in base64. AES fills the text up to the next full block of 16 bytes.
+        let blocks = (text.utf8.count / 16 + 1) * 16
+        return text.unicodeScalars.count <= characters && 72 + (blocks + 2) / 3 * 4 <= encrypted
+    }
+}
+
+/// What Bitwarden accepts. See Bridge/contract.md. A project name has the limit of a key.
 nonisolated enum SecretLimits {
-    static let key = 500
-    static let value = 25_000
-    static let note = 7_000
+    static let key = TextLimit(characters: 500, encrypted: 1_000)
+    static let value = TextLimit(characters: 25_000, encrypted: 35_000)
+    static let note = TextLimit(characters: 7_000, encrypted: 10_000)
 
     /// Returns the trimmed key.
     @discardableResult
     static func check(key: String) throws(NewSecret.Invalid) -> String {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw .emptyKey }
-        guard trimmed.unicodeScalars.count <= Self.key else { throw .longKey }
+        guard Self.key.fits(trimmed) else { throw .longKey }
         return trimmed
     }
 
@@ -212,14 +226,14 @@ nonisolated enum SecretLimits {
     static func check(value: String?) throws(NewSecret.Invalid) {
         guard let value else { return }
         guard !value.isEmpty else { throw .emptyValue }
-        guard value.unicodeScalars.count <= Self.value else { throw .longValue }
+        guard Self.value.fits(value) else { throw .longValue }
     }
 
     /// Returns the trimmed note.
     @discardableResult
     static func check(note: String) throws(NewSecret.Invalid) -> String {
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.unicodeScalars.count <= Self.note else { throw .longNote }
+        guard Self.note.fits(trimmed) else { throw .longNote }
         return trimmed
     }
 }

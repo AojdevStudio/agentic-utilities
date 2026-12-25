@@ -216,15 +216,33 @@ private final class Vault: Sendable {
         #expect(vault.writes == 0)
     }
 
+    /// Two secrets may share a key, so the edit form only says it, and not about a key that was there before.
+    @Test func theEditFormNamesAKeyThatIsTaken() throws {
+        let twin = SecretSummary(id: SecretID(UUID()), key: "TAKEN", projectIDs: Fixture.stripe.projectIDs)
+        let catalog = Catalog(projects: [Fixture.infra, Fixture.cafe], secrets: [Fixture.stripe, twin])
+        var draft = EditDraft(Fixture.stripeDetail)
+        #expect(draft.sameSecrets(in: catalog).isEmpty)
+        draft.key = " TAKEN "
+        #expect(draft.sameSecrets(in: catalog) == [twin])
+        draft.projectID = try #require([Fixture.infra.id, Fixture.cafe.id].first { $0 != Fixture.stripeDetail.projectID })
+        #expect(draft.sameSecrets(in: catalog).isEmpty)
+        let same = EditDraft(SecretDetail(id: twin.id, key: Fixture.stripe.key, value: "", note: "",
+                                          projectID: Fixture.stripeDetail.projectID, revision: "1"))
+        #expect(same.sameSecrets(in: catalog).isEmpty, "it was so before")
+    }
+
     /// The second tap lands while the first sheet closes. It must not wipe the typed value.
     @Test func aSecondTapOnEditInsteadKeepsTheTypedValue() async {
         let model = await openModel()
         model.openCreate()
         model.draft.value = "typed value"
         model.draft.isValueHidden = true
+        // Swift counts a space with an accent as white space, but it is typed text.
+        model.draft.note = " \u{0301}"
         await model.editInstead(Fixture.stripe)
         await model.editInstead(Fixture.stripe)
         #expect(model.edit?.newValue == "typed value")
+        #expect(model.edit?.note == " \u{0301}")
         #expect(model.edit?.isValueHidden == true)
     }
 

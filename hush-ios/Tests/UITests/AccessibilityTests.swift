@@ -25,7 +25,8 @@ import XCTest
     private func walk(_ arguments: [String], for checks: XCUIAccessibilityAuditType) throws {
         continueAfterFailure = false
         self.checks = checks
-        launch("fresh", arguments)
+        // The region of an earlier run would still be chosen.
+        launch("fresh", arguments + ["-connection.region", "us"])
         XCTAssertTrue(app.staticTexts["Hush"].waitForExistence(timeout: patience))
         try audit("connect")
         _ = reach(app.secureTextFields["token-field"])

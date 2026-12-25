@@ -47,6 +47,12 @@ struct EditSecretView: View {
                         .focused($focus, equals: .key)
                         .accessibilityIdentifier("edit-key")
                     fieldError(for: [.emptyKey, .longKey])
+                    if !draft.sameSecrets(in: catalog).isEmpty {
+                        Text("Another secret in this project has this key too.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.hushSecondary)
+                            .accessibilityIdentifier("edit-same-key")
+                    }
 
                     TextField("Note (optional)", text: field(\.note), axis: .vertical)
                         .lineLimit(2...6)
@@ -97,7 +103,8 @@ struct EditSecretView: View {
             ValueField(label: "New value", identifier: "edit-value", text: Binding(
                 get: { (model.edit ?? draft).newValue ?? "" },
                 set: { text in if model.edit?.newValue != nil { model.changeEdit(\.newValue, to: text) } }
-            ), isHidden: isValueHidden, isFrozen: isFrozen, onCopy: model.copyTyped,
+            ), isHidden: isValueHidden, isFrozen: isFrozen,
+                isAskingToGenerate: $model.isAskingToGenerate, onCopy: model.copyTyped,
                 focus: $focus, field: .value)
             fieldError(for: [.emptyValue, .longValue])
             Button("Keep the current value") {

@@ -102,6 +102,8 @@ extension SessionPhase {
             guard selection != oldValue else { return }
             isRevealed = false
             if editRequest != selection { editRequest = nil }
+            // The labels that say "Copied" belong to the secret from before.
+            if selection != oldValue { copiedText = nil }
             if detail.id != selection {
                 detailGeneration &+= 1
                 detail = .idle
@@ -110,11 +112,22 @@ extension SessionPhase {
     }
     var detail: DetailState = .idle
     var isRevealed = false
-    private(set) var copiedSecret: SecretID?
+    var copiedSecret: SecretID?
+    /// The version of it. The open secret can be read again meanwhile and have another value.
+    private var copiedRevision: String?
+    /// Counts copied values, so the same one twice is felt twice.
+    private(set) var copies = 0
+    /// A key, an ID or a note that was copied a moment ago.
+    private(set) var copiedText: CopiedText?
+    @ObservationIgnored private var copiedTextNotice: Task<Void, Never>?
+    /// The clipboard as it was right after that copy.
+    @ObservationIgnored private(set) var copiedTextChange = 0
     /// A copy from the list that waits for its value.
     var copying: SecretID?
     /// Bumped by every copy and by a lock, so a value that arrives later is dropped.
     @ObservationIgnored var copyGeneration: UInt64 = 0
+    /// The state of the pasteboard when the last copy from the list began.
+    @ObservationIgnored var copyStartedAt = 0
     var copyProblem: CopyProblem? { didSet { updateListAlert() } }
     var visibleCopyProblem: CopyProblem? {
         get { listAlert == .copy ? copyProblem : nil }
@@ -129,6 +142,7 @@ extension SessionPhase {
             if sheet != oldValue {
                 sheetGeneration &+= 1
                 isAskingToDiscard = false
+                isAskingToGenerate = false
                 // The question of a form goes with the form.
                 if projectNaming?.place != .list { isNamingProject = false }
                 // The form that would show it is gone, so the list does.
@@ -140,6 +154,8 @@ extension SessionPhase {
     }
     /// Bumped when a sheet opens or closes, so an answer knows whether its form is still the open one.
     @ObservationIgnored private(set) var sheetGeneration: UInt64 = 0
+    /// The `sheetGeneration` that the question for a project name was asked in.
+    @ObservationIgnored var projectNamingSheet: UInt64 = 0
     var draft = Draft()
     var isSaving = false
     var edit: EditDraft?
@@ -171,14 +187,18 @@ extension SessionPhase {
     @ObservationIgnored var savesOnTheWay: [SecretID: Int] = [:]
     /// Deletes that wait for their reply, also across a lock.
     var deletesOnTheWay: Set<SecretID> = []
+    /// Projects whose reply is not in, each with its vault. A lock does not call them back, so they stay here.
+    @ObservationIgnored var projectsOnTheWay: [RunningProject] = []
     var projectNaming: ProjectNaming?
     var isNamingProject = false { didSet { updateListAlert() } }
     var projectProblem: ProjectProblem? { didSet { updateListAlert() } }
     var sentProject: SentProject?
     /// The unknown project that is looked for right now. A lock meanwhile keeps its name.
-    var checkedProject: ProjectNaming?
+    var checkedProject: SentProject?
     /// Cancel asks about typed text. An answer to a project waits for that.
     var isAskingToDiscard = false
+    /// Generate asks before it replaces typed text. Save and an answer to a project wait for that too.
+    var isAskingToGenerate = false
     private(set) var isRefreshing = false
     private(set) var vaultFailure: VaultFailure?
 
@@ -217,6 +237,8 @@ extension SessionPhase {
 
     func restore() async {
         await store.restore()
+        // The app can stop after Forget deleted the token and before the pins were gone.
+        if store.phase == .disconnected { pins = [] }
         hasRestored = true
         await unlockByItself()
     }
@@ -271,6 +293,12 @@ extension SessionPhase {
         tokenDraft = ""
         connectFailure = nil
         isReplacingToken = true
+    }
+
+    /// From Settings. The vault of the old token closes first, as with the Lock button.
+    func replaceToken() {
+        lock()
+        beginReplacingToken()
     }
 
     func cancelReplacingToken() {
@@ -336,7 +364,8 @@ extension SessionPhase {
             if isSaving { editing?.patch.isUnconfirmed = true }
         }
         let unknownDelete = sentDelete ?? deleteProblem.flatMap { $0.failure == nil ? $0.secret : nil }
-        let unknownProject = sentProject?.naming ?? checkedProject ?? projectProblem.flatMap { $0.reason == .unconfirmed ? $0.naming : nil }
+        let unknownProject = (sentProject ?? checkedProject).map(placed)
+            ?? projectProblem.flatMap { $0.reason == .unconfirmed ? $0.naming : nil }
         return Unfinished(
             vault: store.vaultIdentity, draft: isDraftUnsent ? draft : nil, edit: editing, delete: unknownDelete,
             project: unknownProject, selection: selection
@@ -372,11 +401,13 @@ extension SessionPhase {
     /// A project that the vault does not show yet may still be on its way.
     private func resumeProject(_ project: ProjectNaming?, in catalog: Catalog) {
         guard var naming = project, !naming.isDone(in: catalog) else { return }
-        naming.place = switch sheet {
+        // A question of the list waits there. It is not about the form that came back.
+        let form: ProjectNaming.Place = switch sheet {
         case .create: .add
         case .edit: .edit
         case .settings, nil: .list
         }
+        if naming.place != form { naming.place = .list }
         projectProblem = ProjectProblem(naming: naming, reason: .unconfirmed)
     }
 
@@ -390,6 +421,7 @@ extension SessionPhase {
     func enterForeground() {
         isActive = true
         clipboard.reclaim()
+        clipboardChanged()
     }
 
     /// Drops everything that came from an unlocked session. Also called when the store locks itself.
@@ -426,8 +458,10 @@ extension SessionPhase {
     /// The one place that decides what comes up over the list. A sheet goes first, then a question that the
     /// person opened, then the answers, one at a time. An edit form that waits for its secret comes last.
     private func updateListAlert() {
+        // A failed copy that waited is out of date once something else was copied, also by another app.
+        let isCopyCurrent = listAlert == .copy || clipboard.changeCount == copyStartedAt
         let waiting: [ListAlert?] = [
-            deleteProblem == nil ? nil : .delete, copyProblem == nil ? nil : .copy,
+            deleteProblem == nil ? nil : .delete, copyProblem != nil && isCopyCurrent ? .copy : nil,
             projectProblem?.naming.place == .list ? .project : nil,
         ]
         if !isSheetGone || isAskingOnList {
@@ -479,7 +513,7 @@ extension SessionPhase {
             guard request == detailGeneration, selection == old.id, sheet == nil, error == .missing else { return }
             detail = .failed(old.id, error)
             isRevealed = false
-            copiedSecret = nil
+            if copiedSecret == old.id { copiedSecret = nil }
         }
     }
 
@@ -488,7 +522,9 @@ extension SessionPhase {
         detailGeneration &+= 1
         detail = .loaded(fetched)
         isRevealed = false
-        copiedSecret = nil
+        // The copy is of the version before. Another row keeps its mark.
+        if copiedSecret == fetched.id { copiedSecret = nil }
+        copiedText = nil
     }
 
     /// Fetches the selected secret on demand. Skips the fetch when it is already on screen.
@@ -518,20 +554,47 @@ extension SessionPhase {
         await loadDetail(id)
     }
 
-    /// Something else is on the pasteboard now, or will be. A copy that still waits is dropped.
+    /// Something else is on the pasteboard now, or will be. A copy that still waits is dropped, and so is
+    /// the failure of an older one.
     func hideCopied() {
         copyGeneration &+= 1
         copying = nil
+        copyProblem = nil
         copiedNotice?.cancel()
         copiedSecret = nil
+        copiedTextNotice?.cancel()
+        copiedText = nil
     }
 
-    func showCopied(_ id: SecretID) {
+    /// The label of that text says "Copied" for two seconds, or until something else is copied.
+    func showCopied(_ text: CopiedText) {
+        copiedText = text
+        copiedTextChange = clipboard.changeCount
+        copiedTextNotice?.cancel()
+        copiedTextNotice = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { self?.copiedText = nil }
+        }
+    }
+
+    /// True when the value on the pasteboard is the one of this version.
+    func isCopied(_ secret: SecretDetail) -> Bool {
+        copiedSecret == secret.id && (copiedRevision ?? secret.revision) == secret.revision
+    }
+
+    func showCopied(_ id: SecretID, revision: String? = nil) {
         copiedSecret = id
+        copiedRevision = revision
+        copies += 1
         copiedNotice?.cancel()
         copiedNotice = Task { [weak self, lifetime = clipboard.lifetime] in
-            try? await Task.sleep(for: lifetime)
-            if !Task.isCancelled { self?.copiedSecret = nil }
+            let end = ContinuousClock.now + lifetime
+            // iOS says nothing when another app beside Hush, or another device, copies. So look every second.
+            while !Task.isCancelled, self?.copiedSecret == id, ContinuousClock.now < end {
+                self?.clipboardChanged()
+                try? await Task.sleep(for: min(.seconds(1), end - ContinuousClock.now))
+            }
+            if !Task.isCancelled, self?.copiedSecret == id { self?.copiedSecret = nil }
         }
     }
 
@@ -541,10 +604,22 @@ extension SessionPhase {
         clipboard.copy(text)
     }
 
+    /// A question or a message about a project is over this form. Cmd-S works beside it, so Save waits.
+    func isAsking(in place: ProjectNaming.Place) -> Bool {
+        isNamingProject || isAskingToGenerate || projectProblem?.naming.place == place
+    }
+
     // MARK: Add
 
+    /// A keyboard shortcut works beside an alert, and iOS drops a sheet that comes up there.
+    var canOpenSheet: Bool { listAlert == nil && !isAskingOnList }
+
+    func openSettings() {
+        if canOpenSheet { sheet = .settings }
+    }
+
     func openCreate() {
-        guard !isDeleting, case .unlocked(let catalog) = store.phase else { return }
+        guard canOpenSheet, !isDeleting, case .unlocked(let catalog) = store.phase else { return }
         if draft.projectID == nil {
             draft.projectID = projectFilter.flatMap { catalog.project($0)?.id }
                 ?? (catalog.projects.count == 1 ? catalog.projects.first?.id : nil)
@@ -572,7 +647,8 @@ extension SessionPhase {
         guard sheet == .create, !isSaving, !isDeleteOnTheWay(secret.id), let catalog = store.phase.catalog else { return }
         let patch = SecretPatch(
             target: secret,
-            note: draft.note.allSatisfy(\.isWhitespace) ? nil : draft.note,
+            // The same check as in Save. A character can look like a space and still hold an accent.
+            note: draft.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : draft.note,
             value: draft.value.isEmpty ? nil : draft.value,
             isValueHidden: draft.isValueHidden && !draft.value.isEmpty
         )
@@ -583,7 +659,7 @@ extension SessionPhase {
 
     /// Validates, then sends the create once. Never retries.
     func saveDraft() async {
-        guard !isSaving, !isFormWaitingForProject, case .unlocked(let catalog) = store.phase else { return }
+        guard !isSaving, !isFormWaitingForProject, !isAsking(in: .add), case .unlocked(let catalog) = store.phase else { return }
         let note = draft.note.isEmpty ? nil : draft.note
         let secret: NewSecret
         do throws(NewSecret.Invalid) {

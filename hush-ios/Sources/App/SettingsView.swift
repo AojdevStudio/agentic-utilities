@@ -22,14 +22,14 @@ struct SettingsView: View {
                             .accessibilityIdentifier("settings-region")
                     }
                     if let organization = model.store.vaultIdentity?.organizationID {
-                        LabeledContent("Organization") {
+                        LabeledContent(model.copiedText == .organization ? "Copied" : "Organization") {
                             Text(organization.uuidString.lowercased())
                                 .font(.footnote.monospaced())
                                 .foregroundStyle(Color.hushSecondary)
                                 .accessibilityIdentifier("settings-organization")
                         }
                         .contextMenu {
-                            Button { model.copyPlain(organization.uuidString.lowercased()) } label: {
+                            Button { model.copyPlain(organization.uuidString.lowercased(), as: .organization) } label: {
                                 Label("Copy ID", systemImage: "doc.on.doc")
                             }
                         }
@@ -54,6 +54,8 @@ struct SettingsView: View {
                 Section {
                     Button("Lock now") { model.lock() }
                         .accessibilityIdentifier("settings-lock")
+                    Button("Replace access token") { model.replaceToken() }
+                        .accessibilityIdentifier("settings-replace-token")
                     Button("Forget saved token", role: .destructive) { confirmingForget = true }
                         .foregroundStyle(Color.hushDanger)
                         .accessibilityIdentifier("settings-forget")

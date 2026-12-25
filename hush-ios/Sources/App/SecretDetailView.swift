@@ -69,28 +69,30 @@ private struct DetailFields: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("Key") {
+                LabeledContent(model.copiedText == .key ? "Copied" : "Key") {
                     Text(detail.key)
                         .font(.body.monospaced())
+                        // Not a language, so iOS puts no hyphen into a long key.
+                        .typesettingLanguage(.init(languageCode: .init("zxx")))
                         .foregroundStyle(Color.hushSecondary)
                         .accessibilityIdentifier("detail-key")
                 }
-                .contextMenu { copyMenu("Copy key", detail.key) }
+                .contextMenu { copyMenu("Copy key", detail.key, .key) }
                 LabeledContent("Project") { Text(projectName).foregroundStyle(Color.hushSecondary) }
-                LabeledContent("ID") {
+                LabeledContent(model.copiedText == .id ? "Copied" : "ID") {
                     Text(detail.id.fullText)
                         .font(.footnote.monospaced())
                         .foregroundStyle(Color.hushSecondary)
                         .accessibilityIdentifier("detail-id")
                 }
-                .contextMenu { copyMenu("Copy ID", detail.id.fullText) }
+                .contextMenu { copyMenu("Copy ID", detail.id.fullText, .id) }
             }
 
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     valueHeader
                     valueText
-                    if model.copiedSecret == detail.id {
+                    if isCopied {
                         Text("Copied. Clears in 30 seconds.")
                             .font(.footnote)
                             .foregroundStyle(Color.hushSecondary)
@@ -105,7 +107,10 @@ private struct DetailFields: View {
                         Text("Note")
                         Spacer()
                         if !detail.note.isEmpty {
-                            Button { model.copyNote(detail.note) } label: { Label("Copy note", systemImage: "doc.on.doc") }
+                            let isCopied = model.copiedText == .note
+                            Button { model.copyNote(detail.note) } label: {
+                                Label(isCopied ? "Copied note" : "Copy note", systemImage: isCopied ? "checkmark" : "doc.on.doc")
+                            }
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
                                 .accessibilityIdentifier("copy-note")
@@ -114,8 +119,8 @@ private struct DetailFields: View {
                     if detail.note.isEmpty {
                         Text("No note").foregroundStyle(Color.hushSecondary)
                     } else {
+                        // No text selection: its Copy would leave the note on the clipboard for good.
                         Text(detail.note)
-                            .textSelection(.enabled)
                             .privacySensitive()
                             .accessibilityIdentifier("detail-note")
                     }
@@ -131,8 +136,8 @@ private struct DetailFields: View {
         }
     }
 
-    private func copyMenu(_ title: String, _ text: String) -> some View {
-        Button { model.copyPlain(text) } label: { Label(title, systemImage: "doc.on.doc") }
+    private func copyMenu(_ title: String, _ text: String, _ what: CopiedText) -> some View {
+        Button { model.copyPlain(text, as: what) } label: { Label(title, systemImage: "doc.on.doc") }
     }
 
     /// One line when it fits. Narrow columns and large text sizes stack the actions below the label.
@@ -167,11 +172,14 @@ private struct DetailFields: View {
         .accessibilityIdentifier("reveal-button")
     }
 
+    private var isCopied: Bool { model.isCopied(detail) }
+
     private var copyButton: some View {
         Button {
             model.copyValue()
         } label: {
-            Label("Copy", systemImage: "doc.on.doc")
+            // Below a long value the line with "Copied" can be out of sight, so the button says it too.
+            Label(isCopied ? "Copied" : "Copy", systemImage: isCopied ? "checkmark" : "doc.on.doc")
         }
         .keyboardShortcut("c", modifiers: [.command, .shift])
         .accessibilityIdentifier("copy-button")

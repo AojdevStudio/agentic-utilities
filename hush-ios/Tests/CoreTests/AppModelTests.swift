@@ -268,6 +268,38 @@ import UIKit
         #expect(model.selection == nil)
     }
 
+    /// Settings leads there too. The vault closes first, and Cancel ends on the lock screen with the old token.
+    @Test func replacingTheTokenFromSettingsLocksFirst() async throws {
+        let (model, _) = try await modelWhileAdding()
+        model.sheet = .settings
+        model.replaceToken()
+        #expect(model.store.phase == .locked)
+        #expect(model.route == .connect)
+        #expect(model.sheet == nil)
+        #expect(model.draft == Draft())
+        // The person copies the new token in Bitwarden and comes back.
+        model.enterBackground()
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(model.route == .connect, "Face ID must not come up over the new token")
+        model.cancelReplacingToken()
+        #expect(model.route == .locked)
+        await model.unlock()
+        #expect(model.store.phase.catalog != nil)
+        #expect(model.sheet == nil, "the form that Settings closed came back")
+    }
+
+    /// Cmd-S works beside the question of Generate. The value must not leave before the person decided.
+    @Test func saveWaitsForTheQuestionOfGenerate() async throws {
+        let (model, _) = try await modelWhileAdding()
+        model.isAskingToGenerate = true
+        await model.saveDraft()
+        #expect(model.sheet == .create)
+        #expect(model.store.pendingCreate == nil)
+        model.sheet = nil
+        #expect(!model.isAskingToGenerate, "a question goes with its form")
+    }
+
     /// The old token stays when a new one does not work, so the work that waits for it stays too.
     @Test func aReplacementThatFailsKeepsTheUnfinishedAdd() async throws {
         let isRejecting = OSAllocatedUnfairLock(initialState: false)

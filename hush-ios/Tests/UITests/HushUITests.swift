@@ -356,6 +356,13 @@ import XCTest
         XCTAssertTrue(value.waitForExistence(timeout: patience))
 
         app.buttons["draft-value-generate"].tap()
+        let replace = app.buttons["generate-confirm"].firstMatch
+        XCTAssertTrue(replace.waitForExistence(timeout: patience), "typed text went without a question")
+        XCTAssertEqual(value.value as? String, "line-one\nline-two")
+        replace.tap()
+        XCTAssertTrue(app.steppers["draft-value-length"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: patience), "it covers the length and the symbols")
+        XCTAssertTrue(app.switches["draft-value-symbols"].firstMatch.isHittable)
         let made = value.value as? String ?? ""
         XCTAssertEqual(made.count, 32)
         app.buttons["draft-value-generate"].tap()
@@ -364,6 +371,9 @@ import XCTest
         type("x", into: value)
         XCTAssertFalse(app.steppers["draft-value-length"].exists, "a tap on Length would overwrite typed text")
         app.buttons["draft-value-generate"].tap()
+        XCTAssertTrue(replace.waitForExistence(timeout: patience))
+        replace.tap()
+        XCTAssertTrue(app.steppers["draft-value-length"].waitForExistence(timeout: patience))
         attachScreenshot("generated-value")
 
         app.buttons["draft-cancel"].tap()
@@ -614,6 +624,56 @@ import XCTest
         XCTAssertTrue(app.buttons["add-button"].isEnabled)
     }
 
+    /// Replace the token from Settings. The field and Connect are in sight, and Cancel brings the old vault back.
+    func testReplacingTheTokenFromSettings() {
+        launch("saved")
+        unlock()
+        app.buttons["settings-button"].tap()
+        let replace = element("settings-replace-token")
+        XCTAssertTrue(replace.waitForExistence(timeout: patience))
+        replace.tap()
+        XCTAssertTrue(app.navigationBars["Replace access token"].waitForExistence(timeout: patience))
+        for part in [app.secureTextFields["token-field"], element("token-paste"), element("region-picker"), app.buttons["connect-button"]] {
+            XCTAssertTrue(part.isHittable, "\(part) is out of sight")
+        }
+        attachScreenshot("replace-token")
+        app.navigationBars.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["unlock-button"].waitForExistence(timeout: patience))
+        app.buttons["unlock-button"].tap()
+        unlock()
+    }
+
+    /// A search inside one project says so when it finds nothing there, and leads to the others.
+    func testSearchLeavesTheProject() {
+        launch("saved")
+        unlock()
+        let filter = app.buttons["project-filter"]
+        if filter.exists {
+            filter.tap()
+            app.buttons["Example Alpha"].firstMatch.tap()
+        } else {
+            if !element("sidebar-project").exists { app.navigationBars.buttons.firstMatch.tap() }
+            let project = app.descendants(matching: .any).matching(identifier: "sidebar-project")
+                .matching(NSPredicate(format: "label CONTAINS 'Example Alpha'")).firstMatch
+            XCTAssertTrue(project.waitForExistence(timeout: patience))
+            project.tap()
+            attachScreenshot("sidebar-chosen")
+            // The list below has a button of that name too. The last one is on top.
+            let hide = app.buttons.matching(NSPredicate(format: "label == 'Hide Sidebar'"))
+            if hide.count > 0 { hide.element(boundBy: hide.count - 1).tap() }
+            // A tap while the sidebar slides away is lost.
+            XCTAssertTrue(app.buttons["Show Sidebar"].firstMatch.waitForExistence(timeout: patience))
+        }
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: patience))
+        type("sample_url", into: search)
+        XCTAssertTrue(app.staticTexts["Nothing in Example Alpha"].waitForExistence(timeout: patience))
+        attachScreenshot("search-one-project")
+        element("search-all-projects").tap()
+        XCTAssertTrue(rows().firstMatch.waitForExistence(timeout: patience))
+        XCTAssertEqual(rows().count, 1)
+    }
+
     /// Settings shows the live vault region even when the connect default differs.
     func testSettingsShowsLiveRegionInsteadOfConnectDefault() {
         app.launchArguments = ["-connection.region", "eu"]
@@ -667,20 +727,30 @@ import XCTest
             attachScreenshot("sidebar-chosen-\(mode == "YES" ? "dark" : "light")")
             let light = brightness(of: project)
             XCTAssertTrue(mode == "YES" ? light < 0.4 : light > 0.7, "dark: \(mode), \(light)")
+            // The text stands out too: near white on the dark row, near black on the pale one.
+            let text = brightness(of: project, lightest: mode == "YES")
+            XCTAssertTrue(mode == "YES" ? text > 0.85 : text < 0.15, "dark: \(mode), text \(text)")
             app.terminate()
         }
     }
 
-    /// From 0, black, to 1, white. The mean over the whole element. Without a picture it is neither.
-    private func brightness(of element: XCUIElement) -> CGFloat {
+    /// From 0, black, to 1, white. The mean over the whole element, or its darkest or lightest point.
+    /// Without a picture it is neither.
+    private func brightness(of element: XCUIElement, lightest: Bool? = nil) -> CGFloat {
         guard element.exists, !element.frame.isEmpty else { return .nan }
-        let image = element.screenshot().image
-        let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        guard let image = element.screenshot().image.cgImage else { return .nan }
+        let (width, height) = lightest == nil ? (1, 1) : (image.width, image.height)
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        guard let context, let cgImage = image.cgImage, let pixel = context.data?.assumingMemoryBound(to: UInt8.self) else { return .nan }
+        guard let context, let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return .nan }
         context.interpolationQuality = .medium
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return (CGFloat(pixel[0]) + CGFloat(pixel[1]) + CGFloat(pixel[2])) / 765
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var found: CGFloat?
+        for point in 0 ..< width * height {
+            let light = (CGFloat(bytes[point * 4]) + CGFloat(bytes[point * 4 + 1]) + CGFloat(bytes[point * 4 + 2])) / 765
+            found = found.map { lightest == true ? max($0, light) : min($0, light) } ?? light
+        }
+        return found ?? .nan
     }
 
     /// Settings shows the live vault region, opens the bundled notices, and Lock now returns to the lock screen.

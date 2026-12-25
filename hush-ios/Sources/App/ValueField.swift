@@ -10,6 +10,8 @@ struct ValueField<Field: Hashable>: View {
     @Binding var isHidden: Bool
     /// True while the value may not change. Hide still works then.
     var isFrozen = false
+    /// Lives in the model, so Save and other questions wait for it.
+    @Binding var isAskingToGenerate: Bool
     /// Takes copied and cut text. See `ValueEditor`.
     let onCopy: (String) -> Void
     let focus: FocusState<Field?>.Binding
@@ -51,6 +53,12 @@ struct ValueField<Field: Hashable>: View {
                 VStack(alignment: .leading, spacing: 10) { tools }
             }
         }
+        // On the whole box: the tools exist twice, and only one of them is on screen.
+        .confirmationDialog("Replace what is in the box?", isPresented: $isAskingToGenerate, titleVisibility: .visible) {
+            Button("Replace it", role: .destructive) { generate(ValueRecipe()) }
+                .accessibilityIdentifier("generate-confirm")
+            Button("Keep it", role: .cancel) {}
+        }
         if let recipe { generator(recipe).disabled(isFrozen) }
         if !isFrozen, let clean = ValueText.withoutStrayEnds(text) {
             VStack(alignment: .leading, spacing: 6) {
@@ -79,10 +87,13 @@ struct ValueField<Field: Hashable>: View {
         .tint(.hushFill)
         .disabled(isFrozen)
         .accessibilityIdentifier("\(identifier)-paste")
-        Button("Generate") { generate(recipe ?? ValueRecipe()) }
-            .hushQuietButton()
-            .disabled(isFrozen)
-            .accessibilityIdentifier("\(identifier)-generate")
+        Button("Generate") {
+            // Typed or pasted text cannot be brought back.
+            if recipe == nil, !text.isEmpty { isAskingToGenerate = true } else { generate(recipe ?? ValueRecipe()) }
+        }
+        .hushQuietButton()
+        .disabled(isFrozen)
+        .accessibilityIdentifier("\(identifier)-generate")
         Button(isHidden ? "Show" : "Hide") { isHidden.toggle() }
             .hushQuietButton()
             .disabled(text.isEmpty && !isHidden)
@@ -113,6 +124,8 @@ struct ValueField<Field: Hashable>: View {
 
     private func generate(_ next: ValueRecipe) {
         guard !isFrozen else { return }
+        // On an iPhone the keyboard would cover the length and the symbols.
+        focus.wrappedValue = nil
         recipe = next
         text = next.makeValue()
     }

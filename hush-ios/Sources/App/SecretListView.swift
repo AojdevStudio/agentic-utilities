@@ -48,7 +48,9 @@ struct SecretListView: View {
     @ViewBuilder
     private func list(rows: [SecretSummary], sharedKeys: Set<String>) -> some View {
         if selectsInPlace {
-            List(selection: $model.selection) { sections(rows: rows, sharedKeys: sharedKeys) }
+            // The tint of the list fills the selected row. A background of our own brings up a square frame.
+            List(selection: $model.selection) { sections(rows: rows, sharedKeys: sharedKeys).tint(.hushTint) }
+                .tint(.hushSelection)
         } else {
             List { sections(rows: rows, sharedKeys: sharedKeys) }
         }
@@ -89,7 +91,6 @@ struct SecretListView: View {
                 if selectsInPlace {
                     row.tag(secret.id)
                         .environment(\.backgroundProminence, .standard)
-                        .listRowBackground(model.selection == secret.id ? Color.hushSelection : Color.hushBackground)
                 } else {
                     // The copy button takes the place of the arrow.
                     NavigationLink(value: secret.id) { row }.navigationLinkIndicatorVisibility(.hidden)
@@ -129,8 +130,14 @@ struct SecretListView: View {
     @ViewBuilder
     private func emptyState(rows: [SecretSummary]) -> some View {
         if rows.isEmpty {
-            if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
-                ContentUnavailableView.search(text: model.query)
+            if !model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let name = filter.flatMap({ catalog.project($0)?.name }) {
+                    let message = nothingInProject(name, elsewhere: catalog.matching(query: model.query, project: nil).count)
+                    // At the largest text it is taller than what the keyboard leaves.
+                    ViewThatFits(in: .vertical) { message; ScrollView { message } }
+                } else {
+                    ContentUnavailableView.search(text: model.query)
+                }
             } else if model.store.pendingCreate != nil {
                 // The rows about the unknown add need the room.
                 EmptyView()
@@ -154,6 +161,24 @@ struct SecretListView: View {
         }
     }
 
+    /// While you search, an iPhone hides the title with the project, so the empty list names it.
+    private func nothingInProject(_ name: String, elsewhere: Int) -> some View {
+        ContentUnavailableView {
+            Label("Nothing in \(name)", systemImage: "magnifyingglass")
+        } description: {
+            if elsewhere == 0 {
+                Text("The other projects do not have it either. Check the spelling.")
+            } else {
+                Text("^[\(elsewhere) secret](inflect: true) in other projects.")
+            }
+        } actions: {
+            if elsewhere > 0 {
+                Button("Search all projects") { model.projectFilter = nil }.hushFilledButton()
+                    .accessibilityIdentifier("search-all-projects")
+            }
+        }
+    }
+
     @ToolbarContentBuilder
     private func toolbar(count: Int) -> some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
@@ -173,6 +198,10 @@ struct SecretListView: View {
                     Divider()
                     if let id = filter, let project = catalog.project(id) {
                         RenameProjectButton(model: model, project: project)
+                    } else if !catalog.projects.isEmpty {
+                        Menu {
+                            ForEach(catalog.projects) { RenameProjectButton(model: model, project: $0) }
+                        } label: { Label("Rename a project", systemImage: "pencil") }
                     }
                     NewProjectButton(model: model)
                 } label: {
@@ -188,7 +217,7 @@ struct SecretListView: View {
                 .accessibilityIdentifier("add-button")
         }
         ToolbarItemGroup(placement: .bottomBar) {
-            Button { model.sheet = .settings } label: { Label("Settings", systemImage: "gearshape") }
+            Button { model.openSettings() } label: { Label("Settings", systemImage: "gearshape") }
                 .keyboardShortcut(",", modifiers: .command)
                 .accessibilityIdentifier("settings-button")
             Spacer()
@@ -235,9 +264,11 @@ struct NewProjectButton: View {
 struct RenameProjectButton: View {
     let model: AppModel
     let project: Project
+    /// A swipe action has room for one word.
+    var title: LocalizedStringKey?
     var body: some View {
         Button { model.nameProject(ProjectNaming(place: .list, id: project.id, name: project.name)) } label: {
-            Label("Rename \(project.name)", systemImage: "pencil")
+            Label(title ?? "Rename \(project.name)", systemImage: "pencil")
         }
         .disabled(model.isProjectBusy)
     }

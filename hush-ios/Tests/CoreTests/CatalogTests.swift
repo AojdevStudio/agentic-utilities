@@ -17,6 +17,12 @@ import Testing
 
     @Test func projectFilterKeepsOnlyThatProject() {
         #expect(catalog.matching(query: "", project: Fixture.infra.id) == [Fixture.infraDatabase])
+        // Every word counts, in the key or in the project.
+        #expect(catalog.matching(query: "data infra", project: nil) == [Fixture.infraDatabase])
+        #expect(catalog.matching(query: "data nowhere", project: nil).isEmpty)
+        // The list shows the start of the ID when two secrets share a key.
+        let id = Fixture.infraDatabase.id.rawValue.uuidString.lowercased()
+        #expect(catalog.matching(query: String(id.prefix(8)), project: nil) == [Fixture.infraDatabase])
         #expect(catalog.matching(query: "stripe", project: Fixture.infra.id).isEmpty)
     }
 

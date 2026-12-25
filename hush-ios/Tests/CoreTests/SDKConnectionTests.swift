@@ -19,11 +19,19 @@ nonisolated final class FakeABI: Sendable {
     private let release = DispatchSemaphore(value: 0)
     private let blocking: Bool
     private let reply: Data?
+    /// One reply for each call, in order. Only the call after `freeCalls` others waits for `finishCall`.
+    private let script: [Data]
+    private let freeCalls: Int?
     private let session: Int?
 
-    init(blocking: Bool = false, reply: Data? = Reply.catalog(Fixture.catalog), opens: Bool = true) {
+    init(
+        blocking: Bool = false, reply: Data? = Reply.catalog(Fixture.catalog), opens: Bool = true,
+        script: [Data] = [], freeCalls: Int? = nil
+    ) {
         self.blocking = blocking
         self.reply = reply
+        self.script = script
+        self.freeCalls = freeCalls
         session = opens ? 0x5E55 : nil
         (callStarted, callStartedSink) = AsyncStream.makeStream()
     }
@@ -39,13 +47,15 @@ nonisolated final class FakeABI: Sendable {
                 return session.flatMap { OpaquePointer(bitPattern: $0) }
             },
             call: { [self] _, _ in
-                state.withLock {
-                    $0.events.append("call")
-                    if Thread.isMainThread { $0.callsOnMainThread += 1 }
+                let earlier = state.withLock { state in
+                    let earlier = state.events.count { $0 == "call" }
+                    state.events.append("call")
+                    if Thread.isMainThread { state.callsOnMainThread += 1 }
+                    return earlier
                 }
                 callStartedSink.yield()
-                if blocking { release.wait() }
-                guard let reply else { return HushBuffer(data: nil, len: 0) }
+                if blocking || earlier == freeCalls { release.wait() }
+                guard let reply = script.indices.contains(earlier) ? script[earlier] : reply else { return HushBuffer(data: nil, len: 0) }
                 let bytes = UnsafeMutablePointer<UInt8>.allocate(capacity: reply.count)
                 reply.copyBytes(to: bytes, count: reply.count)
                 let address = Int(bitPattern: bytes)
@@ -126,22 +136,78 @@ nonisolated final class FakeABI: Sendable {
         fake.finishCall()
         _ = try await running.value
         await #expect(throws: VaultFailure.locked) { try await waiting.value }
+        // The drop is queued on its own. A call after it proves that it ran.
+        await #expect(throws: VaultFailure.locked) { try await connection.send(.catalog) }
         #expect(fake.events == ["open", "call", "free", "drop"], "the delete reached the bridge")
     }
 
-    @Test func cancelledCallerResumesOnceAndTheBufferIsFreedOnce() async throws {
+    @Test func aCancelledCallerWaitsForTheBridgeAndTheBufferIsFreedOnce() async throws {
         let fake = FakeABI(blocking: true)
         let connection = SDKConnection(region: .us, abi: fake.abi)
 
         let pending = Task { try await connection.send(.catalog) }
         _ = await fake.callStarted.next()
+        let isBack = OSAllocatedUnfairLock(initialState: false)
+        let caller = Task { _ = await pending.result; isBack.withLock { $0 = true } }
         pending.cancel()
-        await #expect(throws: CancellationError.self) { try await pending.value }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!isBack.withLock { $0 }, "the bridge still works")
 
         fake.finishCall()
+        await caller.value
+        await #expect(throws: CancellationError.self) { try await pending.value }
         connection.close()
         await #expect(throws: VaultFailure.locked) { try await connection.send(.catalog) }
         #expect(fake.events == ["open", "call", "free", "drop"])
         #expect(fake.state.withLock { $0.liveBuffers }.isEmpty)
+    }
+
+    @Test func aCancelledCallThatWaitsNeverStarts() async throws {
+        let fake = FakeABI(blocking: true)
+        let connection = SDKConnection(region: .us, abi: fake.abi)
+        let running = Task { try await connection.send(.catalog) }
+        _ = await fake.callStarted.next()
+        let waiting = Task { try await connection.send(.read(Fixture.stripe.id)) }
+        try await Task.sleep(for: .milliseconds(50))
+        waiting.cancel()
+        fake.finishCall()
+        _ = try await running.value
+        await #expect(throws: CancellationError.self) { try await waiting.value }
+        #expect(fake.events == ["open", "call", "free"])
+    }
+
+    /// Back out of a slow read, add a secret, and leave Hush before the read is done. The add never left,
+    /// so its form comes back with the typed value.
+    @Test func anAddBehindACancelledReadComesBackAfterTheLock() async throws {
+        let signIn = [Reply.login(), Reply.catalog(Fixture.catalog)]
+        let fake = FakeABI(script: signIn + [Reply.detail(Fixture.stripeDetail)] + signIn, freeCalls: 2)
+        let store = VaultStore(credentials: FakeCredentialStore(saved: Credential(token: "0.test", region: .us)),
+                               deviceAuthenticator: FakeDeviceAuthenticator(),
+                               makeConnection: { SDKConnection(region: $0, abi: fake.abi) })
+        let model = AppModel(store: store)
+        model.enterForeground()
+        await model.restore()
+        model.selection = Fixture.stripe.id
+        var calls = fake.callStarted.makeAsyncIterator()
+        let read = Task { await model.loadDetail(Fixture.stripe.id) }
+        for _ in 0 ..< 3 { _ = await calls.next() }
+        read.cancel()
+        model.openCreate()
+        model.changeDraft(\.key, to: "KEY")
+        model.changeDraft(\.value, to: "typed value")
+        model.changeDraft(\.projectID, to: Fixture.stripeDetail.projectID)
+        let add = Task { await model.saveDraft() }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(model.isSaving)
+        model.enterBackground()
+        fake.finishCall()
+        await read.value
+        await add.value
+        #expect(model.store.pendingCreate == nil)
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(model.sheet == .create)
+        #expect(model.draft.value == "typed value")
+        #expect(fake.events.count { $0 == "call" } == 5, "the add reached the bridge")
     }
 }

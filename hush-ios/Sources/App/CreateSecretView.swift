@@ -45,7 +45,8 @@ struct CreateSecretView: View {
 
                     ValueField(
                         label: "Value", identifier: "draft-value", text: field(\.value),
-                        isHidden: isValueHidden, isFrozen: model.isSaving, onCopy: model.copyTyped,
+                        isHidden: isValueHidden, isFrozen: model.isSaving,
+                        isAskingToGenerate: $model.isAskingToGenerate, onCopy: model.copyTyped,
                         focus: $focus, field: .value
                     )
                     fieldError(for: [.emptyValue, .longValue])

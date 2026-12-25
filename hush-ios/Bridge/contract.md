@@ -110,7 +110,7 @@ to the secret.
 Data: the same shape as `read`. A success response is the SDK round trip
 result. The bridge does not add a second read.
 
-The bridge never retries `create`, `update`, or `delete`, and the SDK adds no
+The bridge never retries `create`, `update`, `delete`, or `project`, and the SDK adds no
 retry middleware.
 
 ### update
@@ -144,6 +144,19 @@ first. If either differs, it returns `conflict` with no write. Bitwarden moves a
 deleted secret to the trash for 30 days. Only an organization owner or admin can
 restore it, in the web app. A machine account cannot.
 
+### project
+
+```json
+{ "op": "project", "id": "<uuid>", "name": "..." }
+```
+
+Data: `{ "id": "<uuid>", "name": "..." }`
+
+Without `id` it makes a new project. With `id` it renames that project. It sends one
+request and never retries. The error codes are the ones of `update`, without
+`missing` and `conflict`: a refusal is `read_only`, and `unknown_write` means that the
+project may or may not be saved. Bitwarden allows two projects with one name.
+
 `update` and `delete` make two requests under one 30 second deadline.
 
 ## Limits
@@ -157,6 +170,7 @@ validator uses.
 | whole request | 1 to 524288 bytes |
 | `token` | 1 to 1024 bytes |
 | `key` of `create` and `update` | 1 to 500 characters, not only whitespace |
+| `name` | 1 to 500 characters, not only whitespace |
 | `value` | 1 to 25000 characters |
 | `note` | 0 to 7000 characters, not only whitespace when not empty |
 | `id`, `projectID` | a valid UUID |
@@ -174,8 +188,8 @@ validator uses.
 | `unknown_create` | create may or may not have stored the secret: transport failure, deadline passed, a 5xx status, 408, 499, or a failure after the server answered. Never retry automatically. Refresh metadata and let the user decide. |
 | `missing` | update or delete: the read before the write returned 403 or 404. The secret is gone, or the token lost access to it. Nothing was written. |
 | `conflict` | update or delete: the secret is not the version, or not the key and project, that the request names. Nothing was written. |
-| `read_only` | update or delete: the read worked and the write was refused. The token may not write to the secret or to the new project. Nothing was written. |
-| `unknown_write` | update or delete may or may not have gone through, for the same reasons as `unknown_create`. Never retry automatically. Read the secret or refresh the catalog to find out. |
+| `read_only` | update or delete: the read worked and the write was refused. The token may not write to the secret or to the new project. project: the write was refused, or the project to rename is gone. Nothing was written. |
+| `unknown_write` | update, delete or project may or may not have gone through, for the same reasons as `unknown_create`. Never retry automatically. Read the secret or refresh the catalog to find out. |
 | `internal` | Unexpected SDK output, a panic, or a poisoned session. |
 
 For a write, these outcomes are definite and mean nothing changed:

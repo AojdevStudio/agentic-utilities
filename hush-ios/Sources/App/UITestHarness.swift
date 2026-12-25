@@ -23,13 +23,15 @@ enum UITestHarness {
         case readOnly
         /// Like `saved`, but someone else changes the note just before the first save of an edit.
         case changedElsewhere
+        /// Like `saved`, but a delete takes 15 seconds and its reply is lost.
+        case lateDelete
 
         /// Which device prompt the user cancels, counted from 1.
         var cancelledLoad: Int? {
             switch self {
             case .cancelledUnlock: 1
             case .cancelledReturn: 2
-            case .fresh, .saved, .lostCreateReply, .lostWriteReply, .readOnly, .changedElsewhere: nil
+            case .fresh, .saved, .lostCreateReply, .lostWriteReply, .readOnly, .changedElsewhere, .lateDelete: nil
             }
         }
     }
@@ -70,13 +72,15 @@ private final class FakeServer: Sendable {
 
     private let losesCreateReply: Bool
     private let losesWriteReply: Bool
+    let isDeleteLate: Bool
     private let isReadOnly: Bool
     private let changesOnce: OSAllocatedUnfairLock<String?>
     private let state: OSAllocatedUnfairLock<State>
 
     init(scenario: UITestHarness.Scenario) {
         losesCreateReply = scenario == .lostCreateReply
-        losesWriteReply = scenario == .lostWriteReply
+        losesWriteReply = scenario == .lostWriteReply || scenario == .lateDelete
+        isDeleteLate = scenario == .lateDelete
         isReadOnly = scenario == .readOnly
         changesOnce = OSAllocatedUnfairLock(initialState: scenario == .changedElsewhere ? "note from someone else" : nil)
         let alpha = UUID()
@@ -142,6 +146,16 @@ private final class FakeServer: Sendable {
         }
     }
 
+    func save(_ project: ProjectEdit) -> Data {
+        guard !isReadOnly else { return reply(error: "read_only") }
+        return state.withLock { state in
+            let id = project.id?.rawValue ?? UUID()
+            state.projects.removeAll { $0.id == id }
+            state.projects.append((id, project.name))
+            return losesWriteReply ? reply(error: "unknown_write") : reply(ok: ["id": id.uuidString, "name": project.name])
+        }
+    }
+
     private func detail(_ row: Row) -> Data {
         reply(ok: ["id": row.id.uuidString, "key": row.key, "value": row.value, "note": row.note, "projectID": row.projectID.uuidString, "revision": row.revision])
     }
@@ -165,7 +179,8 @@ private final class FakeConnection: SecretConnection {
         if closed.withLock({ $0 }) { throw VaultFailure.locked }
         // A real reply takes time, and the form is on screen meanwhile. Instant replies once hid a freeze.
         switch request {
-        case .create, .update, .delete: try? await Task.sleep(for: .milliseconds(300))
+        case .delete where server.isDeleteLate: try? await Task.sleep(for: .seconds(15))
+        case .create, .update, .delete, .project: try? await Task.sleep(for: .milliseconds(300))
         case .login, .catalog, .read: break
         }
         return switch request {
@@ -175,6 +190,7 @@ private final class FakeConnection: SecretConnection {
         case .create(let draft): server.create(draft)
         case .update(let edit): server.update(edit)
         case .delete(let secret): server.delete(secret)
+        case .project(let project): server.save(project)
         }
     }
 

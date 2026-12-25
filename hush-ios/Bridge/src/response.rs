@@ -30,6 +30,7 @@ pub enum Data {
     Catalog(Catalog),
     Secret(SecretDetail),
     Deleted(DeletedSecret),
+    Project(ProjectSummary),
 }
 
 #[derive(Debug, Serialize)]

@@ -56,6 +56,20 @@ nonisolated struct Project: Identifiable, Hashable, Sendable {
     let name: String
 }
 
+/// A new project, or a new name for the one with this ID.
+nonisolated struct ProjectEdit: Hashable, Sendable {
+    let id: ProjectID?
+    let name: String
+}
+
+nonisolated enum ProjectOutcome: Equatable, Sendable {
+    case saved(Project)
+    /// Nothing was written.
+    case rejected(VaultFailure)
+    /// Bitwarden may have it.
+    case unconfirmed
+}
+
 /// Secret metadata. Never holds a value or a note.
 nonisolated struct SecretSummary: Identifiable, Hashable, Sendable {
     let id: SecretID
@@ -96,6 +110,11 @@ nonisolated struct Catalog: Hashable, Sendable {
     /// Adds the row, or replaces the one with the same ID.
     func adding(_ secret: SecretSummary) -> Catalog {
         Catalog(projects: projects, secrets: secrets.filter { $0.id != secret.id } + [secret])
+    }
+
+    /// Adds the project, or replaces the one with the same ID.
+    func adding(_ project: Project) -> Catalog {
+        Catalog(projects: projects.filter { $0.id != project.id } + [project], secrets: secrets)
     }
 
     func removing(_ id: SecretID) -> Catalog {

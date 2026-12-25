@@ -3,7 +3,9 @@
 use std::io;
 use std::time::{Duration, Instant};
 
-use bitwarden::secrets_manager::projects::ProjectsListRequest;
+use bitwarden::secrets_manager::projects::{
+    ProjectCreateRequest, ProjectPutRequest, ProjectsListRequest,
+};
 use bitwarden::secrets_manager::secrets::{
     SecretCreateRequest, SecretGetRequest, SecretIdentifiersRequest, SecretPutRequest,
     SecretResponse, SecretsDeleteRequest,
@@ -18,7 +20,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::classify::{
     Failure, before_write_code, create_code, failure, login_code, read_code, write_code,
 };
-use crate::request::{DeleteTarget, NewSecret, Request, SecretEdit};
+use crate::request::{DeleteTarget, NewSecret, ProjectEdit, Request, SecretEdit};
 use crate::response::{
     Catalog, Data, DeletedSecret, ErrorCode, LoginData, ProjectSummary, SecretDetail, SecretSummary,
 };
@@ -88,6 +90,9 @@ impl Session {
             }
             (Request::Update(edit), Some(organization)) => self.update(organization, edit),
             (Request::Delete(target), Some(_)) => self.delete(target),
+            (Request::Project(project), Some(organization)) => {
+                self.save_project(organization, project).map_err(write_code)
+            }
         }
     }
 
@@ -240,6 +245,36 @@ impl Session {
         request.value.zeroize();
         request.note.zeroize();
         Ok(Data::Secret(detail(outcome?)))
+    }
+
+    /// Sends exactly one request: a new project, or a new name for one.
+    fn save_project(&self, organization_id: Uuid, project: ProjectEdit) -> Result<Data, Failure> {
+        let ProjectEdit { id, name } = project;
+        let projects = self.client.projects();
+        let saved = self.run(async {
+            let response = match id {
+                Some(id) => {
+                    let request = ProjectPutRequest {
+                        id,
+                        organization_id,
+                        name,
+                    };
+                    projects.update(&request).await
+                }
+                None => {
+                    let request = ProjectCreateRequest {
+                        organization_id,
+                        name,
+                    };
+                    projects.create(&request).await
+                }
+            };
+            response.map_err(|error| failure(&error))
+        })?;
+        Ok(Data::Project(ProjectSummary {
+            id: saved.id,
+            name: saved.name,
+        }))
     }
 
     /// Runs SDK work on the session runtime under the session deadline.

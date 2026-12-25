@@ -29,7 +29,7 @@ struct NoticesView: View {
                     .padding()
                 }
             } else {
-                Text("Loading").foregroundStyle(.secondary)
+                Text("Loading").foregroundStyle(Color.hushSecondary)
             }
         }
         .background(Color.hushBackground)

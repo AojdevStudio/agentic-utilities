@@ -134,7 +134,7 @@ struct SecretListView: View {
                 } description: {
                     Text("Your access token cannot open any project yet. In Bitwarden, give its machine account access to one, then refresh. Or make a new project here.")
                 } actions: {
-                    Button("Refresh") { Task { await model.refresh() } }.buttonStyle(.borderedProminent)
+                    Button("Refresh") { Task { await model.refresh() } }.hushFilledButton()
                         .disabled(model.isRefreshing)
                     NewProjectButton(model: model)
                 }
@@ -142,7 +142,7 @@ struct SecretListView: View {
                 ContentUnavailableView {
                     Label("No secrets", systemImage: "key")
                 } actions: {
-                    Button("Add secret") { model.openCreate() }.buttonStyle(.borderedProminent)
+                    Button("Add secret") { model.openCreate() }.hushFilledButton()
                 }
             }
         }
@@ -188,7 +188,7 @@ struct SecretListView: View {
             Spacer()
             Text(status(count: count))
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.hushSecondary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .accessibilityIdentifier("list-status")
@@ -292,7 +292,7 @@ struct SecretRow: View {
                 }
             }
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.hushSecondary)
             .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         }
         .padding(.vertical, 2)

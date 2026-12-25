@@ -268,6 +268,70 @@ import UIKit
         #expect(model.selection == nil)
     }
 
+    /// The old token stays when a new one does not work, so the work that waits for it stays too.
+    @Test func aReplacementThatFailsKeepsTheUnfinishedAdd() async throws {
+        let isRejecting = OSAllocatedUnfairLock(initialState: false)
+        let backend = FakeBackend { request in
+            if request.isCatalog { return Reply.catalog(Fixture.catalog) }
+            return isRejecting.withLock { $0 } ? Reply.error("invalid_token") : Reply.login()
+        }
+        let (model, _) = try await modelWhileAdding(backend: backend)
+        model.enterBackground()
+        isRejecting.withLock { $0 = true }
+        model.beginReplacingToken()
+        model.tokenDraft = "0.bad"
+        #expect(await !model.connect(region: .us))
+        isRejecting.withLock { $0 = false }
+        model.cancelReplacingToken()
+        model.enterForeground()
+        await model.unlock()
+        #expect(model.sheet == .create)
+        #expect(model.draft.key == "HALF_TYPED")
+    }
+
+    /// The token can be replaced and Hush locked before the answer. Old work must not open in another vault.
+    @Test func unfinishedWorkDoesNotOpenInAnotherVault() async throws {
+        let organization = OSAllocatedUnfairLock(initialState: Fixture.organizationID)
+        let backend = FakeBackend { request in
+            request.isCatalog ? Reply.catalog(Fixture.catalog) : Reply.login(organizationID: organization.withLock { $0 })
+        }
+        let (model, _) = try await modelWhileAdding(backend: backend)
+        model.enterBackground()
+        organization.withLock { $0 = UUID() }
+        model.enterForeground()
+        await model.unlock()
+        #expect(model.store.phase.catalog != nil)
+        #expect(model.sheet == nil)
+        #expect(model.draft == Draft())
+    }
+
+    /// Save was tapped while a refresh ran, and then the app went away. Nothing was sent, so the form comes back.
+    @Test func anAddThatNeverLeftComesBackAfterTheUnlock() async throws {
+        let (sent, gate) = (Gate(), Gate())
+        let lists = OSAllocatedUnfairLock(initialState: 0)
+        let backend = FakeBackend { request in
+            if request.isCatalog, lists.withLock({ $0 += 1; return $0 }) == 2 { await sent.open(); await gate.wait() }
+            return standardReply(request)
+        }
+        let (model, _) = try await modelWhileAdding(backend: backend)
+        let refresh = Task { await model.refresh() }
+        await sent.wait()
+        let save = Task { await model.saveDraft() }
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(model.isSaving)
+        model.enterBackground()
+        await gate.open()
+        _ = await refresh.value
+        await save.value
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(model.sheet == .create)
+        #expect(model.draft.key == "HALF_TYPED")
+        #expect(!model.isSaving)
+        #expect(model.store.pendingCreate == nil)
+        #expect(backend.createCount == 0)
+    }
+
     /// The project can disappear while the app is away. The rest of the form stays, and it asks again.
     @Test func aMissingProjectIsAskedForAgain() async throws {
         let removed = OSAllocatedUnfairLock(initialState: false)
@@ -392,11 +456,14 @@ import UIKit
             if case .read(let id) = request { id == Fixture.stripe.id } else { false }
         }
         model.selection = later.id
-        await model.loadDetail(later.id)
-        #expect(model.detail == .loaded(later))
+        let newer = Task { await model.loadDetail(later.id) }
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(model.detail == .loading(later.id))
 
         await gate.open()
         await earlier.value
+        #expect(model.detail != .loaded(Fixture.stripeDetail))
+        await newer.value
         #expect(model.selection == later.id)
         #expect(model.detail == .loaded(later))
     }

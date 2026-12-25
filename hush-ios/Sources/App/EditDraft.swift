@@ -1,8 +1,11 @@
 import Foundation
 
 /// Only what the person changed in the edit form, and the version they changed. It waits in memory
-/// while Hush is locked. It holds nothing from the vault that the person did not type.
+/// while Hush is locked. It holds nothing from the vault that the person did not type, apart from the
+/// row they picked.
 struct SecretPatch: Equatable {
+    /// The row the person chose by its key and project. The list can be older than the vault.
+    var target: SecretSummary?
     var revision: String?
     var key: String?
     var note: String?
@@ -30,6 +33,8 @@ enum EditNotice: Equatable {
     case failure(VaultFailure)
     /// A newer version came in under the form. Changed fields are kept and the rest is new.
     case newerVersion
+    /// The secret has another key or project than the row the person chose.
+    case otherThanChosen
     case unconfirmed
     /// The unconfirmed save did not arrive.
     case notSaved
@@ -72,6 +77,9 @@ struct EditDraft: Equatable {
         newValue = patch.value
         isValueHidden = patch.isValueHidden
         if let base = patch.revision, base != detail.revision { notice = .newerVersion }
+        if let target = patch.target, !Self.same(target.key, detail.key) || target.projectIDs.first != detail.projectID {
+            notice = .otherThanChosen
+        }
     }
 
     /// Shows typed text without the secret itself. `known` is its row in the list, if it still has one.
@@ -113,7 +121,7 @@ struct EditDraft: Equatable {
     func openProblem(in catalog: Catalog) -> NewSecret.Invalid? {
         // The project it already had, or none, is always a valid one to keep.
         if invalid == .unknownProject, projectID == originalProjectID { return nil }
-        return invalid?.isFixed(key: key, value: newValue, projectID: projectID, in: catalog) == true ? nil : invalid
+        return invalid?.isFixed(key: key, value: newValue, note: note, projectID: projectID, in: catalog) == true ? nil : invalid
     }
 
     var isUnconfirmed: Bool { notice == .unconfirmed }
@@ -160,7 +168,13 @@ extension AppModel {
 
     /// Opens the form at once when the secret is on screen. Otherwise it opens after the read.
     func beginEdit(_ id: SecretID) {
-        guard !isDeleting, sheet == nil, store.phase.catalog?.secret(id) != nil else { return }
+        guard !isDeleting, sheet == nil, let secret = store.phase.catalog?.secret(id) else { return }
+        guard !isDeleteOnTheWay(id) else {
+            // An older Edit that still waits must not open instead of this one.
+            editRequest = nil
+            deleteProblem = DeleteProblem(secret: secret, failure: nil)
+            return
+        }
         editRequest = id
         selection = id
         openRequestedEdit()
@@ -236,8 +250,13 @@ extension AppModel {
         isSaving = true
         savesOnTheWay[draft.id, default: 0] += 1
         let outcome = await store.update(change)
-        savesOnTheWay[draft.id, default: 1] -= 1
-        guard started == epoch else { return }
+        let others = savesOnTheWay[draft.id, default: 1] - 1
+        savesOnTheWay[draft.id] = others > 0 ? others : nil
+        guard started == epoch else {
+            // Hush locked while this waited for its turn. Nothing left, so nothing is unknown.
+            if case .rejected = outcome, others == 0, unfinished?.edit?.id == draft.id { unfinished?.edit?.patch.isUnconfirmed = false }
+            return
+        }
         isSaving = false
         switch outcome {
         case .saved(let saved):
@@ -263,13 +282,15 @@ extension AppModel {
     private func reread(_ patch: SecretPatch, of id: SecretID) async {
         editGeneration &+= 1
         let (started, request) = (epoch, editGeneration)
+        // A save that is still on its way now can arrive after this read looked.
+        let isSaveOnTheWay = savesOnTheWay[id, default: 0] > 0
         isCheckingEdit = true
         do throws(VaultFailure) {
             let current = try await store.read(id)
             guard started == epoch, request == editGeneration else { return }
             isCheckingEdit = false
             showDetail(current)
-            present(current, patch: withLiveHiding(patch))
+            present(current, patch: withLiveHiding(patch), isSaveOnTheWay: isSaveOnTheWay)
         } catch {
             guard started == epoch, request == editGeneration else { return }
             isCheckingEdit = false
@@ -292,14 +313,14 @@ extension AppModel {
     }
 
     /// Shows the form over `detail`, or closes it when an unconfirmed save turns out to be in place.
-    private func present(_ detail: SecretDetail, patch: SecretPatch) {
+    private func present(_ detail: SecretDetail, patch: SecretPatch, isSaveOnTheWay: Bool = false) {
         var draft = EditDraft(detail, patch: patch)
         if patch.isUnconfirmed {
             if let catalog = store.phase.catalog, let change = try? draft.validated(in: catalog), change.matches(detail) {
                 return finishEdit(with: detail)
             }
             // A save that left before a lock can still arrive, so an old version proves nothing yet.
-            if savesOnTheWay[draft.id, default: 0] > 0 {
+            if isSaveOnTheWay || savesOnTheWay[draft.id, default: 0] > 0 {
                 draft.notice = .unconfirmed
             } else if draft.notice == nil {
                 draft.notice = .notSaved
@@ -316,23 +337,36 @@ extension AppModel {
 
     // MARK: Delete
 
+    /// A lock does not call a delete back. Until its reply is in, it can still remove this secret.
+    func isDeleteOnTheWay(_ id: SecretID) -> Bool { deletesOnTheWay.contains(id) }
+
     /// Asks first. The question names the secret and its project.
     func askToDelete(_ id: SecretID) {
-        guard !isDeleting else { return }
+        guard !isDeleting, let secret = store.phase.catalog?.secret(id) else { return }
         editRequest = nil
-        deleteTarget = store.phase.catalog?.secret(id)
+        if isDeleteOnTheWay(id) {
+            deleteProblem = DeleteProblem(secret: secret, failure: nil)
+        } else {
+            deleteTarget = secret
+        }
     }
 
     /// Sends the delete once. Never retries.
     func delete(_ secret: SecretSummary) async {
-        guard !isDeleting else { return }
+        guard !isDeleting, !isDeleteOnTheWay(secret.id) else { return }
         let started = epoch
         isDeleting = true
+        deletesOnTheWay.insert(secret.id)
         // An Edit that still waits for its secret must not open over the answer.
         editRequest = nil
         sentDelete = secret
         let outcome = await store.delete(secret)
-        guard started == epoch else { return }
+        deletesOnTheWay.remove(secret.id)
+        guard started == epoch else {
+            // Hush locked while this waited for its turn. Nothing left, so nothing is unknown.
+            if case .rejected = outcome, unfinished?.delete?.id == secret.id { unfinished?.delete = nil }
+            return
+        }
         // The reply is in, so a lock from here on must not call this delete unknown.
         sentDelete = nil
         defer { if started == epoch { isDeleting = false } }

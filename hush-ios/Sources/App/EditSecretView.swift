@@ -46,7 +46,7 @@ struct EditSecretView: View {
                         .autocorrectionDisabled()
                         .focused($focus, equals: .key)
                         .accessibilityIdentifier("edit-key")
-                    fieldError(for: [.emptyKey])
+                    fieldError(for: [.emptyKey, .longKey])
 
                     TextField("Note (optional)", text: field(\.note), axis: .vertical)
                         .lineLimit(2...6)
@@ -54,6 +54,7 @@ struct EditSecretView: View {
                         .focused($focus, equals: .note)
                         .privacySensitive()
                         .accessibilityIdentifier("edit-note")
+                    fieldError(for: [.longNote])
                 }
                 .frozen(isFrozen, focus: $focus)
 
@@ -75,7 +76,8 @@ struct EditSecretView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     DiscardButton(
-                        hasTypedText: hasTypedText, identifier: "edit-cancel", isAsking: $model.isAskingToDiscard
+                        hasTypedText: hasTypedText, identifier: "edit-cancel", question: "Throw away your changes?",
+                        isAsking: $model.isAskingToDiscard
                     ) { model.cancelEdit() }
                         .disabled(model.isSaving)
                 }
@@ -97,7 +99,7 @@ struct EditSecretView: View {
                 set: { text in if model.edit?.newValue != nil { model.changeEdit(\.newValue, to: text) } }
             ), isHidden: isValueHidden, isFrozen: isFrozen, onCopy: model.copyTyped,
                 focus: $focus, field: .value)
-            fieldError(for: [.emptyValue])
+            fieldError(for: [.emptyValue, .longValue])
             Button("Keep the current value") {
                 model.changeEdit(\.newValue, to: nil)
                 model.changeEdit(\.invalid, to: nil)
@@ -147,6 +149,11 @@ struct EditSecretView: View {
             note(
                 "This secret changed in Bitwarden while you were editing. Nothing was saved.",
                 "What you changed is still here, and the rest shows the newest version. Check it, then save."
+            )
+        case .otherThanChosen:
+            note(
+                "This secret was renamed or moved since the list was loaded.",
+                "Check the key and the project. If it is the right one, save."
             )
         case .unconfirmed:
             note("Hush could not confirm the save.", "It may have gone through. Check before you change anything else.")

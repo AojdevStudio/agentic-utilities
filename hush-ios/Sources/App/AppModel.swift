@@ -40,7 +40,7 @@ struct Draft: Equatable {
 
     /// What the last save complained about, until the person fixes that field.
     func openProblem(in catalog: Catalog) -> NewSecret.Invalid? {
-        invalid?.isFixed(key: key, value: value, projectID: projectID, in: catalog) == true ? nil : invalid
+        invalid?.isFixed(key: key, value: value, note: note, projectID: projectID, in: catalog) == true ? nil : invalid
     }
 
     /// Secrets that this add would double. Bitwarden allows it, and then the two rows look the same.
@@ -52,8 +52,10 @@ struct Draft: Equatable {
 }
 
 /// What the person was in the middle of when the app went to the background. The next unlock puts it
-/// back. It lives only in memory, and no view can read it. It never holds a value from the vault.
-private struct Unfinished {
+/// back. It lives only in memory, and no view reads it. It never holds a value from the vault.
+struct Unfinished {
+    /// Where the work belongs. A token that was replaced during a lock can open another vault.
+    let vault: VaultIdentity?
     /// Set when the add form was open.
     var draft: Draft?
     /// Set when the edit form was open.
@@ -167,6 +169,8 @@ extension SessionPhase {
     /// Saves that wait for their reply. A lock does not call them back, so it does not clear this.
     /// It counts, because a second save of one secret can leave before the first reply is in.
     @ObservationIgnored var savesOnTheWay: [SecretID: Int] = [:]
+    /// Deletes that wait for their reply, also across a lock.
+    var deletesOnTheWay: Set<SecretID> = []
     var projectNaming: ProjectNaming?
     var isNamingProject = false { didSet { updateListAlert() } }
     var projectProblem: ProjectProblem? { didSet { updateListAlert() } }
@@ -186,7 +190,7 @@ extension SessionPhase {
     @ObservationIgnored private var isActive = false
     /// The prompt may show by itself once per visit, so a cancelled prompt cannot loop.
     @ObservationIgnored private var canPromptByItself = true
-    @ObservationIgnored private var unfinished: Unfinished?
+    @ObservationIgnored var unfinished: Unfinished?
     /// Bumped whenever the vault view is cleared. Every async call compares against it.
     @ObservationIgnored private(set) var epoch: UInt64 = 0
     /// Bumped for each detail request, so read A finishing after read B is dropped.
@@ -232,11 +236,11 @@ extension SessionPhase {
         let started = epoch
         isConnecting = true
         connectFailure = nil
-        // A new token can open another vault. The unfinished add belongs to the old one.
-        unfinished = nil
         defer { if started == epoch { isConnecting = false } }
         do throws(VaultFailure) {
             try await store.connect(token: token, region: region)
+            // The unfinished work belongs to the old token. Until the new one is saved, it can still come back.
+            unfinished = nil
             guard started == epoch else { return false }
             tokenDraft = ""
             isReplacingToken = false
@@ -280,6 +284,8 @@ extension SessionPhase {
         lock()
         do throws(VaultFailure) {
             try await store.forget()
+            // Until here the token can still be used, and then an unknown delete still needs its name.
+            unfinished = nil
             isReplacingToken = false
             unlockFailure = nil
             pins = []
@@ -291,7 +297,8 @@ extension SessionPhase {
     /// Locks now. Drops the detail, both drafts, sheets, and our clipboard value.
     func lock() {
         canPromptByItself = false
-        unfinished = nil
+        // The typed text goes. A delete or a project that may still arrive keeps its name for the unlock.
+        unfinished = (currentWork ?? unfinished).map { Unfinished(vault: $0.vault, delete: $0.delete, project: $0.project) }
         store.lock()
         clearVault()
     }
@@ -315,6 +322,9 @@ extension SessionPhase {
         connectFailure = nil
     }
 
+    /// A save that still waits for an earlier request has not left, so its form comes back after the unlock.
+    private var isDraftUnsent: Bool { sheet == .create && (!isSaving || store.pendingCreate == nil) }
+
     /// Nil while locked. A save that already left is not unfinished: its result is unknown, and
     /// `pendingCreate` tracks it.
     private var currentWork: Unfinished? {
@@ -328,7 +338,7 @@ extension SessionPhase {
         let unknownDelete = sentDelete ?? deleteProblem.flatMap { $0.failure == nil ? $0.secret : nil }
         let unknownProject = sentProject?.naming ?? checkedProject ?? projectProblem.flatMap { $0.reason == .unconfirmed ? $0.naming : nil }
         return Unfinished(
-            draft: sheet == .create && !isSaving ? draft : nil, edit: editing, delete: unknownDelete,
+            vault: store.vaultIdentity, draft: isDraftUnsent ? draft : nil, edit: editing, delete: unknownDelete,
             project: unknownProject, selection: selection
         )
     }
@@ -337,6 +347,7 @@ extension SessionPhase {
     private func resumeUnfinished() -> Bool {
         guard let work = unfinished, let catalog = store.phase.catalog else { return false }
         unfinished = nil
+        guard work.vault == store.vaultIdentity else { return false }
         // Runs last, when it is clear which form came back.
         defer { resumeProject(work.project, in: catalog) }
         // Gone from the list means the delete worked. Otherwise it may still be on its way.
@@ -558,9 +569,10 @@ extension SessionPhase {
     /// Moves the typed value and note into the edit form of a secret that exists already.
     func editInstead(_ secret: SecretSummary) async {
         // A second tap comes when the draft is empty already. It must not replace the edit.
-        guard sheet == .create, !isSaving, let catalog = store.phase.catalog else { return }
+        guard sheet == .create, !isSaving, !isDeleteOnTheWay(secret.id), let catalog = store.phase.catalog else { return }
         let patch = SecretPatch(
-            note: draft.note.isEmpty ? nil : draft.note,
+            target: secret,
+            note: draft.note.allSatisfy(\.isWhitespace) ? nil : draft.note,
             value: draft.value.isEmpty ? nil : draft.value,
             isValueHidden: draft.isValueHidden && !draft.value.isEmpty
         )

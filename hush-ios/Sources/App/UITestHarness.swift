@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import LocalAuthentication
 import os
 
 /// Debug builds only. When UI tests set `HUSH_UI_TEST_SCENARIO`, the app runs against an in-memory
@@ -23,7 +24,7 @@ enum UITestHarness {
         case readOnly
         /// Like `saved`, but someone else changes the note just before the first save of an edit.
         case changedElsewhere
-        /// Like `saved`, but a delete takes 15 seconds and its reply is lost.
+        /// Like `saved`, but a delete takes 40 seconds and its reply is lost.
         case lateDelete
 
         /// Which device prompt the user cancels, counted from 1.
@@ -113,6 +114,7 @@ private final class FakeServer: Sendable {
     }
 
     func create(_ draft: NewSecret) -> Data {
+        guard !isReadOnly else { return reply(error: "permission") }
         let row = Row(key: draft.key, value: draft.value, note: draft.note ?? "", projectID: draft.projectID.rawValue)
         state.withLock { $0.rows.append(row) }
         return losesCreateReply ? reply(error: "unknown_create") : detail(row)
@@ -140,6 +142,8 @@ private final class FakeServer: Sendable {
     func delete(_ secret: SecretSummary) -> Data {
         state.withLock { state in
             guard let index = state.rows.firstIndex(where: { $0.id == secret.id.rawValue }) else { return reply(error: "missing") }
+            guard state.rows[index].key.utf8.elementsEqual(secret.key.utf8),
+                  state.rows[index].projectID == secret.projectIDs.first?.rawValue else { return reply(error: "conflict") }
             guard !isReadOnly else { return reply(error: "read_only") }
             state.rows.remove(at: index)
             return losesWriteReply ? reply(error: "unknown_write") : reply(ok: ["id": secret.id.rawValue.uuidString])
@@ -179,7 +183,7 @@ private final class FakeConnection: SecretConnection {
         if closed.withLock({ $0 }) { throw VaultFailure.locked }
         // A real reply takes time, and the form is on screen meanwhile. Instant replies once hid a freeze.
         switch request {
-        case .delete where server.isDeleteLate: try? await Task.sleep(for: .seconds(15))
+        case .delete where server.isDeleteLate: try? await Task.sleep(for: .seconds(40))
         case .create, .update, .delete, .project: try? await Task.sleep(for: .milliseconds(300))
         case .login, .catalog, .read: break
         }
@@ -219,12 +223,12 @@ private final class FakeCredentials: CredentialStore {
         return credential
     }
 
-    func save(_ credential: Credential) async throws(VaultFailure) { saved.withLock { $0 = credential } }
+    func save(_ credential: Credential, approval: DeviceApproval) async throws(VaultFailure) { saved.withLock { $0 = credential } }
 
     func delete() async throws(VaultFailure) { saved.withLock { $0 = nil } }
 }
 
 private struct FakeAuthenticator: DeviceAuthenticator {
-    func authenticate() async throws(VaultFailure) {}
+    func authenticate() async throws(VaultFailure) -> DeviceApproval { DeviceApproval(context: LAContext()) }
 }
 #endif

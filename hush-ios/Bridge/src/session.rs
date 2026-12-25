@@ -167,7 +167,20 @@ impl Session {
             let response = secrets.get(&SecretGetRequest { id }).await;
             response.map_err(|error| failure(&error))
         })?;
+        // An edit can send this value back. It must never be the value of another secret.
+        if secret.id != id {
+            return Err(Failure::Unexpected);
+        }
         Ok(detail(secret))
+    }
+
+    /// A write that starts after the deadline could still arrive, with nobody left to hear the answer.
+    fn in_time(until: Instant) -> Result<(), ErrorCode> {
+        if Instant::now() < until {
+            Ok(())
+        } else {
+            Err(ErrorCode::Network)
+        }
     }
 
     /// Reads, compares, then sends exactly one update. The provider replaces
@@ -180,6 +193,7 @@ impl Session {
         if current.revision != edit.revision {
             return Err(ErrorCode::Conflict);
         }
+        Self::in_time(until)?;
         let value = edit.value.as_mut().unwrap_or(&mut current.value);
         let mut request = SecretPutRequest {
             id: edit.id,
@@ -206,6 +220,7 @@ impl Session {
         if current.key != target.key || current.project_id != target.project_id {
             return Err(ErrorCode::Conflict);
         }
+        Self::in_time(until)?;
         let secrets = self.client.secrets();
         let request = SecretsDeleteRequest {
             ids: vec![target.id],
@@ -313,5 +328,18 @@ fn detail(secret: SecretResponse) -> SecretDetail {
         note: Zeroizing::new(note),
         project_id,
         revision: revision_date.to_rfc3339(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A write that would start at or after the deadline is not sent.
+    #[test]
+    fn a_write_starts_only_before_the_deadline() {
+        let now = Instant::now();
+        assert_eq!(Session::in_time(now + Duration::from_secs(5)), Ok(()));
+        assert_eq!(Session::in_time(now), Err(ErrorCode::Network));
     }
 }

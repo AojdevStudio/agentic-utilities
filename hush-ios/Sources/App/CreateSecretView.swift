@@ -38,7 +38,7 @@ struct CreateSecretView: View {
                             .submitLabel(.next)
                             .onSubmit { focus = .value }
                             .accessibilityIdentifier("draft-key")
-                        fieldError(for: [.emptyKey])
+                        fieldError(for: [.emptyKey, .longKey])
                         sameSecretNotice
                     }
                     .frozen(model.isSaving, focus: $focus)
@@ -48,7 +48,7 @@ struct CreateSecretView: View {
                         isHidden: isValueHidden, isFrozen: model.isSaving, onCopy: model.copyTyped,
                         focus: $focus, field: .value
                     )
-                    fieldError(for: [.emptyValue])
+                    fieldError(for: [.emptyValue, .longValue])
 
                     TextField("Note (optional)", text: field(\.note), axis: .vertical)
                         .lineLimit(2...6)
@@ -57,6 +57,7 @@ struct CreateSecretView: View {
                         .privacySensitive()
                         .accessibilityIdentifier("draft-note")
                         .frozen(model.isSaving, focus: $focus)
+                    fieldError(for: [.longNote])
                 }
 
                 if let failure = model.draft.failure {
@@ -110,6 +111,7 @@ struct CreateSecretView: View {
                 if same.count == 1 {
                     Button("Edit that one instead") { Task { await model.editInstead(first) } }
                         .buttonStyle(.borderless)
+                        .disabled(model.isDeleteOnTheWay(first.id))
                         .accessibilityIdentifier("draft-edit-instead")
                 }
             }

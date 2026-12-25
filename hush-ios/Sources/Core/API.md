@@ -54,13 +54,13 @@ struct NewSecret: Sendable {
     init(key: String, value: String, note: String?, projectID: ProjectID?, in catalog: Catalog) throws(NewSecret.Invalid)
     let key: String       // trimmed
     let value: String     // as typed, must not be empty
-    let note: String?     // as typed
+    let note: String?     // trimmed, nil when blank
     let projectID: ProjectID
-    enum Invalid: Error { case emptyKey, emptyValue, missingProject, unknownProject }
+    enum Invalid: Error { case emptyKey, longKey, emptyValue, longValue, longNote, missingProject, unknownProject }
 }
 ```
 
-Errors are checked in this order: key, value, project. Use `Invalid` to mark form fields. `Invalid.isFixed` says whether the person fixed that field since.
+Errors are checked in this order: key, value, note, project. `SecretLimits` holds the lengths that Bitwarden takes. Use `Invalid` to mark form fields. `Invalid.isFixed` says whether the person fixed that field since.
 
 ## Session
 
@@ -97,14 +97,15 @@ enum SessionPhase: Hashable, Sendable {
 
 ### What each call does
 
-- `connect`: signs in with the token, loads the catalog, asks for device authentication, then saves token and region as one Keychain record. The record is saved only when all four steps pass. Any failure leaves the old saved credential as it was. Callable from `.disconnected` or `.locked` (replace a token). On success the phase is `.unlocked`.
+- `connect`: asks for device authentication, signs in with the token, loads the catalog, then saves token and region as one Keychain record. The prompt comes first, so nobody else can use a token that waits on the connect screen. The record is saved only when all four steps pass. Any failure leaves the old saved credential as it was. Callable from `.disconnected` or `.locked` (replace a token). On success the phase is `.unlocked`.
 - `unlock`: reads the saved credential (this shows the device authentication prompt), signs in, and loads the catalog. A cancelled prompt throws `.deviceAuthenticationCancelled` and keeps the credential. A rejected token throws `.invalidToken` and keeps the credential. Offer `forget()` then `connect` to replace it.
 - `refresh`: reloads the catalog. Needs `.unlocked`.
 - `read`: fetches one secret with its value. No value is cached. The catalog row takes the key and project of the read. Throws `.missing` when the secret is gone or out of reach.
 - `create`: see below.
-- `update`: sends one `SecretEdit`. The bridge refuses a stale revision, so a newer version is never overwritten. A nil value keeps the stored one. Returns `.saved` with the new detail and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Read the secret and compare.
+- `update`: sends one `SecretEdit`. The bridge reads first and refuses when the revision differs. A change that lands between that read and the write is not seen. A nil value keeps the stored one. Returns `.saved` with the new detail and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Read the secret and compare.
 - `delete`: sends one delete for the ID, key, and project of a `SecretSummary`. Returns `.deleted` and removes the row, `.rejected`, or `.unconfirmed`. Refresh to settle an unconfirmed one.
 - `saveProject`: makes a project when `ProjectEdit.id` is nil, or renames that one. Sends once. Returns `.saved` with the project and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Refresh and look for the name.
+- Requests go one at a time, in the order of the calls. Each answer is in the catalog before the next request leaves. A call that still waits when Hush locks is never sent.
 - `lock`: sets the phase at once (`.locked`, or `.disconnected` when nothing is saved) and drops the live session. Calls still in flight cannot unlock or repopulate the store. Reads drop late values and throw `.locked`. Call it when the scene goes to the background. A create in flight ends `.unconfirmed` with its metadata attempt.
 - `forget`: drops the session and deletes the saved credential without contacting the server. Ends in `.disconnected`. It keeps any pending create attempt.
 
@@ -178,7 +179,7 @@ Core sends one UTF-8 JSON object per `hush_session_call`:
 
 Replies: `{"ok":true,"data":…}` or `{"ok":false,"error":{"code":"…"}}`. Codes: `invalid_request`, `invalid_token`, `authentication`, `permission`, `network`, `locked`, `unknown_create`, `missing`, `conflict`, `read_only`, `unknown_write`, `internal`. This matches `Bridge/contract.md`. For a write, `invalid_request`, `authentication`, `permission`, `locked`, `network`, `missing`, `conflict` and `read_only` count as rejected: nothing was written. Every other failure of a write is unconfirmed.
 
-The bridge also rejects with `invalid_request` a key or a project name over 500 characters, a value over 25000, a note over 7000, or a note that is only whitespace. `NewSecret` does not check these, so they arrive as `.rejected(.invalidInput)`.
+The bridge also rejects with `invalid_request` a key or a project name over 500 characters, a value over 25000, a note over 7000, or a note that is only whitespace. `NewSecret`, `SecretEdit` and the project question check the same limits before anything is sent.
 
 ## Build needs
 
@@ -186,3 +187,5 @@ The bridge also rejects with `invalid_request` a key or a project name over 500 
 - Link frameworks: Security, LocalAuthentication, UIKit, Observation.
 - iOS 17 or later (`OSAllocatedUnfairLock`, `@Observable`).
 - Works with Swift 6 strict concurrency, with default actor isolation set to either `nonisolated` or `MainActor`.
+
+After a lock, a list that still shows a secret does not prove that an earlier delete failed. The delete can still be on its way.

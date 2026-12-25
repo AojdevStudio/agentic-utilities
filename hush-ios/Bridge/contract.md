@@ -157,7 +157,9 @@ request and never retries. The error codes are the ones of `update`, without
 `missing` and `conflict`: a refusal is `read_only`, and `unknown_write` means that the
 project may or may not be saved. Bitwarden allows two projects with one name.
 
-`update` and `delete` make two requests under one 30 second deadline.
+`update` and `delete` make two requests under one 30 second deadline. When the read uses
+it up, the write is not sent and the code is `network`. When the read is about another
+secret, nothing is written and the code is `internal`.
 
 ## Limits
 

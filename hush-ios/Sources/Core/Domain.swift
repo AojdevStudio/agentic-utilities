@@ -163,29 +163,64 @@ nonisolated struct NewSecret: Sendable {
     let projectID: ProjectID
 
     enum Invalid: Error, Hashable, Sendable {
-        case emptyKey, emptyValue, missingProject, unknownProject
+        case emptyKey, longKey, emptyValue, longValue, longNote, missingProject, unknownProject
 
         /// True once the person fixed the field that this is about. A nil value is one that stays as it is.
-        func isFixed(key: String, value: String?, projectID: ProjectID?, in catalog: Catalog) -> Bool {
+        func isFixed(key: String, value: String?, note: String, projectID: ProjectID?, in catalog: Catalog) -> Bool {
             switch self {
-            case .emptyKey: !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            case .emptyKey: !Self.trim(key).isEmpty
+            case .longKey: Self.trim(key).unicodeScalars.count <= SecretLimits.key
             case .emptyValue: value?.isEmpty != true
+            case .longValue: (value ?? "").unicodeScalars.count <= SecretLimits.value
+            case .longNote: Self.trim(note).unicodeScalars.count <= SecretLimits.note
             case .missingProject, .unknownProject: projectID.flatMap { catalog.project($0) } != nil
             }
         }
+
+        private static func trim(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
-    /// Trims the key. Keeps value and note as typed. The project must exist in `catalog`.
+    /// Trims the key, and the note as Bitwarden does. Keeps the value as typed. The project must exist in `catalog`.
     init(key: String, value: String, note: String?, projectID: ProjectID?, in catalog: Catalog) throws(Invalid) {
-        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedKey.isEmpty else { throw .emptyKey }
-        guard !value.isEmpty else { throw .emptyValue }
+        self.key = try SecretLimits.check(key: key)
+        try SecretLimits.check(value: value)
+        self.value = value
+        let trimmedNote = try SecretLimits.check(note: note ?? "")
+        self.note = trimmedNote.isEmpty ? nil : trimmedNote
         guard let projectID else { throw .missingProject }
         guard catalog.project(projectID) != nil else { throw .unknownProject }
-        self.key = trimmedKey
-        self.value = value
-        self.note = note
         self.projectID = projectID
+    }
+}
+
+/// What Bitwarden accepts. The bridge refuses anything else before it sends. See Bridge/contract.md.
+nonisolated enum SecretLimits {
+    static let key = 500
+    static let value = 25_000
+    static let note = 7_000
+
+    /// Returns the trimmed key.
+    @discardableResult
+    static func check(key: String) throws(NewSecret.Invalid) -> String {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw .emptyKey }
+        guard trimmed.unicodeScalars.count <= Self.key else { throw .longKey }
+        return trimmed
+    }
+
+    /// Nil is a value that stays as it is.
+    static func check(value: String?) throws(NewSecret.Invalid) {
+        guard let value else { return }
+        guard !value.isEmpty else { throw .emptyValue }
+        guard value.unicodeScalars.count <= Self.value else { throw .longValue }
+    }
+
+    /// Returns the trimmed note.
+    @discardableResult
+    static func check(note: String) throws(NewSecret.Invalid) -> String {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.unicodeScalars.count <= Self.note else { throw .longNote }
+        return trimmed
     }
 }
 
@@ -210,18 +245,16 @@ nonisolated struct SecretEdit: Sendable {
         id: SecretID, revision: String, key: String, value: String?, note: String,
         projectID: ProjectID?, originalProjectID: ProjectID?, in catalog: Catalog
     ) throws(NewSecret.Invalid) {
-        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedKey.isEmpty else { throw .emptyKey }
-        guard value?.isEmpty != true else { throw .emptyValue }
+        self.key = try SecretLimits.check(key: key)
+        try SecretLimits.check(value: value)
+        self.note = try SecretLimits.check(note: note)
         if projectID != originalProjectID {
             guard let projectID else { throw .missingProject }
             guard catalog.project(projectID) != nil else { throw .unknownProject }
         }
         self.id = id
         self.revision = revision
-        self.key = trimmedKey
         self.value = value
-        self.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         self.projectID = projectID
     }
 

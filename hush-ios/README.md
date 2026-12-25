@@ -6,8 +6,8 @@ A native SwiftUI companion to the [Hush CLI](../bws-tui/). Search Bitwarden Secr
 
 1. Enable a device passcode.
 2. Create a Bitwarden Secrets Manager machine account and access token with access to the projects you need. Creating secrets also needs write access.
-3. Open Hush, choose the matching US or EU region, and enter the access token. This is a Secrets Manager access token, not a password-manager master password or API key.
-4. Complete device authentication. Hush saves the token in this device's Keychain after sign-in succeeds.
+3. Open Hush, choose the matching US or EU region, and paste the access token. The screen shows where to get one. This is a Secrets Manager access token, not a password-manager master password or API key.
+4. Complete device authentication. Hush asks before it uses the token, and saves it in this device's Keychain after sign-in succeeds.
 
 The token does not sync through iCloud or device backups. Locking clears the live session. Forgetting the connection removes its saved credential and does not delete anything in Bitwarden.
 
@@ -15,7 +15,9 @@ The token does not sync through iCloud or device backups. Locking clears the liv
 
 Hush asks for Face ID, Touch ID, or your passcode by itself when you open it or come back to it. It asks once per visit. After a cancelled prompt, or after you lock it yourself, tap Unlock.
 
-Search matches secret keys and project names. Project filters and selections use IDs, so equal names do not merge records. Open a row to fetch its value. Values start hidden. Copy is local to the device and expires after 30 seconds.
+Search matches secret keys and project names. Project filters and selections use IDs, so equal names do not merge records. Open a row to fetch its value. Values start hidden. The copy button on a row fetches the value and copies it without opening the secret. Copy is local to the device and expires after 30 seconds. Pin a secret to keep it at the top of the list. Hush stores the IDs of pinned secrets on the device, and nothing else about them. Pull down to refresh.
+
+Make a project from the project list, or while you add or edit a secret. Rename one from the project list. To delete a project, use the Bitwarden web app.
 
 Add a secret with a key, value, and project. Notes are optional. A definite rejection keeps the draft. If the server's response is uncertain, Hush does not retry the write. Refresh, inspect matching new records, and explicitly acknowledge the result before another create. A matching name is evidence to inspect, not proof of which request created it.
 

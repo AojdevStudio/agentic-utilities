@@ -76,6 +76,13 @@ import Testing
         #expect(sent.withLock { $0.isEmpty })
     }
 
+    @Test func aNameThatIsTooLongIsNotSent() async {
+        let model = await openModel()
+        await save(String(repeating: "x", count: SecretLimits.key + 1), in: model)
+        #expect(model.projectProblem?.reason == .longName)
+        #expect(sent.withLock { $0.isEmpty })
+    }
+
     @Test func nothingIsSentForABlankOrUnchangedName() async {
         let model = await openModel()
         await save("  ", in: model)
@@ -327,9 +334,13 @@ import Testing
         model.projectProblem = nil
         let check = Task { await model.checkProject(ProjectNaming(place: .list, name: "Shop")) }
         await asked.wait()
+        // Another project would wait behind the look, and the lock would remember only that one.
+        let other = Task { await save("Billing", in: model) }
+        for _ in 0 ..< 20 { await Task.yield() }
         model.enterBackground()
         await gate.open()
         await check.value
+        await other.value
         model.enterForeground()
         await model.unlockByItself()
         #expect(model.projectProblem?.naming.name == "Shop")
@@ -367,5 +378,88 @@ import Testing
         #expect(await refresh == false)
         await check
         #expect(model.projectProblem == problem)
+    }
+
+    /// One project is unknown at a time. A form that wants another one hears about the first.
+    @Test func aQuestionThatWaitsBehindAFormComesFirst() async {
+        let model = await openModel(failure: "unknown_write")
+        await save("Shop", in: model)
+        model.sheet = .create
+        model.nameProject(ProjectNaming(place: .add))
+        #expect(!model.isNamingProject)
+        #expect(model.projectProblem?.naming == ProjectNaming(place: .add, name: "Shop"))
+        #expect(sent.withLock { $0.count } == 1)
+    }
+
+    /// The Lock button erases typed text. A project that may still arrive is named after the unlock.
+    @Test func theLockButtonKeepsTheNameOfAnUnknownProject() async {
+        let (left, gate) = (Gate(), Gate())
+        let model = await openModel(hold: { await left.open(); await gate.wait() })
+        async let save: Void = save("Shop", in: model)
+        await left.wait()
+        model.lock()
+        #expect(model.projectProblem == nil)
+        await model.unlock()
+        #expect(model.projectProblem?.naming.name == "Shop")
+        #expect(model.projectProblem?.reason == .unconfirmed)
+        await gate.open()
+        await save
+    }
+
+    /// Hush locks while a write waits behind a slow refresh. It never left, so nothing may be called unknown.
+    @Test(arguments: ["delete", "project", "edit"])
+    func aWriteThatNeverLeftIsNotCalledUnknown(kind: String) async {
+        let (asked, gate) = (Gate(), Gate())
+        let lists = OSAllocatedUnfairLock(initialState: 0)
+        let writes = OSAllocatedUnfairLock(initialState: 0)
+        let backend = FakeBackend { request in
+            switch request {
+            case .login: return Reply.login()
+            case .read: return Reply.detail(Fixture.stripeDetail)
+            case .catalog:
+                if lists.withLock({ $0 += 1; return $0 }) == 2 { await asked.open(); await gate.wait() }
+                return Reply.catalog(Catalog(projects: [Fixture.infra, Fixture.cafe], secrets: [Fixture.stripe]))
+            default:
+                writes.withLock { $0 += 1 }
+                return Reply.error("unknown_write")
+            }
+        }
+        let store = VaultStore(credentials: FakeCredentialStore(saved: Credential(token: "0.test", region: .us)),
+                               deviceAuthenticator: FakeDeviceAuthenticator(), makeConnection: backend.factory)
+        let model = AppModel(store: store)
+        model.enterForeground()
+        await model.restore()
+        if kind == "edit" {
+            model.selection = Fixture.stripe.id
+            await model.loadDetail(Fixture.stripe.id)
+            model.beginEdit(Fixture.stripe.id)
+            model.changeEdit(\.note, to: "mine")
+        }
+        let refresh = Task { await model.refresh() }
+        await asked.wait()
+        let write = Task {
+            switch kind {
+            case "delete": await model.delete(Fixture.stripe)
+            case "project": await save("Shop", in: model)
+            default: await model.saveEdit()
+            }
+        }
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(model.sentDelete != nil || model.sentProject != nil || model.isSaving, "it does not wait yet")
+        model.enterBackground()
+        await gate.open()
+        _ = await refresh.value
+        await write.value
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(writes.withLock { $0 } == 0)
+        #expect(model.deleteProblem == nil)
+        #expect(model.projectProblem == nil)
+        if kind == "edit" {
+            #expect(model.sheet == .edit)
+            #expect(model.edit?.note == "mine")
+            #expect(model.edit?.notice == nil)
+            #expect(model.edit?.canSave == true)
+        }
     }
 }

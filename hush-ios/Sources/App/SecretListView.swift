@@ -123,10 +123,27 @@ struct SecretListView: View {
     @ViewBuilder
     private func emptyState(rows: [SecretSummary]) -> some View {
         if rows.isEmpty {
-            if model.query.trimmingCharacters(in: .whitespaces).isEmpty {
-                ContentUnavailableView("No secrets", systemImage: "key")
-            } else {
+            if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
                 ContentUnavailableView.search(text: model.query)
+            } else if model.store.pendingCreate != nil {
+                // The rows about the unknown add need the room.
+                EmptyView()
+            } else if catalog.projects.isEmpty {
+                ContentUnavailableView {
+                    Label("No projects", systemImage: "folder")
+                } description: {
+                    Text("Your access token cannot open any project yet. In Bitwarden, give its machine account access to one, then refresh. Or make a new project here.")
+                } actions: {
+                    Button("Refresh") { Task { await model.refresh() } }.buttonStyle(.borderedProminent)
+                        .disabled(model.isRefreshing)
+                    NewProjectButton(model: model)
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("No secrets", systemImage: "key")
+                } actions: {
+                    Button("Add secret") { model.openCreate() }.buttonStyle(.borderedProminent)
+                }
             }
         }
     }
@@ -204,7 +221,7 @@ struct NewProjectButton: View {
     let model: AppModel
     var body: some View {
         Button { model.nameProject(ProjectNaming(place: .list)) } label: { Label("New project", systemImage: "folder.badge.plus") }
-            .disabled(model.sentProject != nil)
+            .disabled(model.isProjectBusy)
             .accessibilityIdentifier("new-project")
     }
 }
@@ -216,7 +233,7 @@ struct RenameProjectButton: View {
         Button { model.nameProject(ProjectNaming(place: .list, id: project.id, name: project.name)) } label: {
             Label("Rename \(project.name)", systemImage: "pencil")
         }
-        .disabled(model.sentProject != nil)
+        .disabled(model.isProjectBusy)
     }
 }
 

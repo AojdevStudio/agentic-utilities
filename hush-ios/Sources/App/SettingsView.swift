@@ -7,6 +7,12 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingForget = false
 
+    private static let version: String = {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let name = info["CFBundleShortVersionString"] as? String ?? "?"
+        return "\(name) (\(info["CFBundleVersion"] as? String ?? "?"))"
+    }()
+
     var body: some View {
         NavigationStack {
             Form {
@@ -14,6 +20,18 @@ struct SettingsView: View {
                     if let region = model.store.vaultIdentity?.region {
                         LabeledContent("Region", value: region.name)
                             .accessibilityIdentifier("settings-region")
+                    }
+                    if let organization = model.store.vaultIdentity?.organizationID {
+                        LabeledContent("Organization") {
+                            Text(organization.uuidString.lowercased())
+                                .font(.footnote.monospaced())
+                                .accessibilityIdentifier("settings-organization")
+                        }
+                        .contextMenu {
+                            Button { model.copyPlain(organization.uuidString.lowercased()) } label: {
+                                Label("Copy ID", systemImage: "doc.on.doc")
+                            }
+                        }
                     }
                     Toggle("Dark mode", isOn: $darkMode)
                         .accessibilityIdentifier("settings-dark-mode")
@@ -27,6 +45,8 @@ struct SettingsView: View {
                             .foregroundStyle(.primary)
                     }
                     .accessibilityIdentifier("settings-notices")
+                    LabeledContent("Version", value: Self.version)
+                        .accessibilityIdentifier("settings-version")
                 }
 
                 Section {

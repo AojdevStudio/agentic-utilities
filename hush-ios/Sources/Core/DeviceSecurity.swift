@@ -19,14 +19,21 @@ nonisolated protocol CredentialStore: Sendable {
     func hasCredential() async -> Bool
     /// Reads the credential. Shows the device authentication prompt.
     func load() async throws(VaultFailure) -> Credential
-    /// Replaces any saved credential.
-    func save(_ credential: Credential) async throws(VaultFailure)
+    /// Replaces any saved credential. `approval` is the prompt the person just passed, so the Keychain
+    /// does not show a second one.
+    func save(_ credential: Credential, approval: DeviceApproval) async throws(VaultFailure)
     /// Deletes the credential without a prompt. Succeeds when nothing is saved.
     func delete() async throws(VaultFailure)
 }
 
 nonisolated protocol DeviceAuthenticator: Sendable {
-    func authenticate() async throws(VaultFailure)
+    func authenticate() async throws(VaultFailure) -> DeviceApproval
+}
+
+/// A device prompt that was passed. It is good for one save and is never kept.
+/// `LAContext` is safe to use from any thread, but Apple does not mark it as `Sendable`.
+nonisolated struct DeviceApproval: @unchecked Sendable {
+    let context: LAContext
 }
 
 /// A device-only Keychain generic password behind user presence. Never synchronized.
@@ -86,13 +93,11 @@ nonisolated final class KeychainCredentialStore: CredentialStore {
         }.get()
     }
 
-    func save(_ credential: Credential) async throws(VaultFailure) {
+    func save(_ credential: Credential, approval: DeviceApproval) async throws(VaultFailure) {
         try await run { [self] () -> Result<Void, VaultFailure> in
             guard let data = try? JSONEncoder().encode(credential) else { return .failure(.generic) }
-            let context = LAContext()
-            context.localizedReason = prompt
             var query = baseQuery
-            query[kSecUseAuthenticationContext as String] = context
+            query[kSecUseAuthenticationContext as String] = approval.context
             // Updating only the value keeps the existing access control and device-only policy.
             let updated = updateItem(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
             if updated == errSecSuccess { return .success(()) }
@@ -155,10 +160,11 @@ nonisolated final class KeychainCredentialStore: CredentialStore {
 nonisolated struct LocalDeviceAuthenticator: DeviceAuthenticator {
     var reason = "Save this access token on this device"
 
-    func authenticate() async throws(VaultFailure) {
+    func authenticate() async throws(VaultFailure) -> DeviceApproval {
         let context = LAContext()
         do {
             _ = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+            return DeviceApproval(context: context)
         } catch let error as LAError {
             switch error.code {
             case .userCancel, .appCancel, .systemCancel, .userFallback: throw .deviceAuthenticationCancelled

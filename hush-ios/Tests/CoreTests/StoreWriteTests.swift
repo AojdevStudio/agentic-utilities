@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import Hush
 
@@ -110,6 +111,104 @@ import Testing
         #expect(problem(value: "") == .emptyValue)
         #expect(problem(projectID: nil) == .missingProject)
         #expect(problem(projectID: ProjectID(UUID())) == .unknownProject)
+    }
+
+    /// Every request waits until the answer before it is in the list. So no order of answers can bring an
+    /// old row back, and the last request has the last word.
+    @Test func requestsGoOneAfterTheOther() async throws {
+        let (sent, gate) = (Gate(), Gate())
+        let log = OSAllocatedUnfairLock(initialState: [String]())
+        let backend = FakeBackend { request in
+            switch request {
+            case .login: return Reply.login()
+            case .catalog:
+                log.withLock { $0.append("list") }
+                if log.withLock({ $0.count }) == 2 { await sent.open(); await gate.wait() }
+                return Reply.catalog(Fixture.catalog)
+            case .delete: log.withLock { $0.append("delete") }
+            case .project: log.withLock { $0.append("project") }
+            default: break
+            }
+            return standardReply(request)
+        }
+        let store = VaultStore(credentials: FakeCredentialStore(saved: Credential(token: "0.test", region: .us)),
+                               deviceAuthenticator: FakeDeviceAuthenticator(), makeConnection: backend.factory)
+        await store.restore()
+        try await store.unlock()
+        let refresh = Task { try await store.refresh() }
+        await sent.wait()
+        let delete = Task { await store.delete(Fixture.stripe) }
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(log.withLock { $0 } == ["list", "list"], "the delete left before the list was in")
+        await gate.open()
+        try await refresh.value
+        #expect(await delete.value == .deleted)
+        #expect(store.phase.catalog?.secret(Fixture.stripe.id) == nil)
+        try await store.refresh()
+        #expect(store.phase.catalog?.secret(Fixture.stripe.id) != nil, "the newest list counts")
+    }
+
+    /// A request that still waits when Hush locks is never sent, and the next session does not wait for it.
+    @Test func aLockDropsWhatStillWaits() async throws {
+        let (sent, gate) = (Gate(), Gate())
+        let deletes = OSAllocatedUnfairLock(initialState: 0)
+        let (store, _) = try await unlocked { request in
+            if case .read = request { await sent.open(); await gate.wait() }
+            if case .delete = request { deletes.withLock { $0 += 1 } }
+            return standardReply(request)
+        }
+        let read = Task { try? await store.read(Fixture.stripe.id) }
+        await sent.wait()
+        let delete = Task { await store.delete(Fixture.stripe) }
+        for _ in 0 ..< 20 { await Task.yield() }
+        store.lock()
+        try await store.unlock()
+        try await store.refresh()
+        #expect(await delete.value == .rejected(.locked), "it does not wait for the old request")
+        await gate.open()
+        #expect(await read.value == nil)
+        #expect(deletes.withLock { $0 } == 0)
+    }
+
+    /// The add waited behind a list that brought the same key in. It never left, so nothing is pending.
+    @Test func anAddThatStillWaitsIsNoAttemptYet() async throws {
+        let (sent, gate) = (Gate(), Gate())
+        let creates = OSAllocatedUnfairLock(initialState: 0)
+        let (store, _) = try await unlocked { request in
+            if case .read = request { await sent.open(); await gate.wait() }
+            if case .create = request { creates.withLock { $0 += 1 } }
+            return standardReply(request)
+        }
+        let read = Task { try? await store.read(Fixture.stripe.id) }
+        await sent.wait()
+        let draft = try NewSecret(key: "NEW", value: "v", note: nil, projectID: Fixture.cafe.id, in: Fixture.catalog)
+        let create = Task { await store.create(draft) }
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(store.pendingCreate == nil)
+        store.lock()
+        #expect(await create.value == .rejected(.locked))
+        #expect(store.pendingCreate == nil)
+        await gate.open()
+        _ = await read.value
+        #expect(creates.withLock { $0 } == 0)
+    }
+
+    /// A delete compares the bytes of the key, so the row must hold them.
+    @Test func aReadBringsAnotherSpellingOfAKeyIntoTheList() async throws {
+        let old = SecretSummary(id: Fixture.stripe.id, key: "caf\u{e9}", projectIDs: [Fixture.cafe.id])
+        let backend = FakeBackend { request in
+            switch request {
+            case .login: Reply.login()
+            case .catalog: Reply.catalog(Catalog(projects: Fixture.catalog.projects, secrets: [old]))
+            default: Reply.detail(SecretDetail(id: old.id, key: "cafe\u{301}", value: "v", note: "", projectID: Fixture.cafe.id, revision: "2"))
+            }
+        }
+        let store = VaultStore(credentials: FakeCredentialStore(saved: Credential(token: "0.test", region: .us)),
+                               deviceAuthenticator: FakeDeviceAuthenticator(), makeConnection: backend.factory)
+        await store.restore()
+        try await store.unlock()
+        _ = try await store.read(old.id)
+        #expect(store.phase.catalog?.secret(old.id).map { Array($0.key.utf8) } == Array("cafe\u{301}".utf8))
     }
 
     /// The list named this secret, so a refused read means that it is gone or out of reach.

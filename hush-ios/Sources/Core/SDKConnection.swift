@@ -21,13 +21,14 @@ nonisolated struct BridgeABI: Sendable {
 
 /// One bridge session. All C calls, including the final drop, run in order on one private
 /// serial queue, never on the main thread or a Swift concurrency thread.
-/// `@unchecked Sendable`: `session` and `closed` are touched only on `queue`.
+/// `@unchecked Sendable`: `session` is touched only on `queue`, and `closed` has its own lock.
 nonisolated final class SDKConnection: SecretConnection, @unchecked Sendable {
     private let region: Region
     private let abi: BridgeABI
     private let queue = DispatchQueue(label: "Hush.SDKConnection")
     private var session: OpaquePointer?
-    private var closed = false
+    /// Not behind the queue. A call that still waits when Hush locks must never start.
+    private let closed = OSAllocatedUnfairLock(initialState: false)
 
     init(region: Region, abi: BridgeABI = .live) {
         self.region = region
@@ -60,8 +61,8 @@ nonisolated final class SDKConnection: SecretConnection, @unchecked Sendable {
     }
 
     func close() {
+        closed.withLock { $0 = true }
         queue.async { [self] in
-            closed = true
             guard let session else { return }
             self.session = nil
             abi.drop(session)
@@ -70,7 +71,7 @@ nonisolated final class SDKConnection: SecretConnection, @unchecked Sendable {
 
     private func perform(_ payload: Data) -> Result<Data, any Error> {
         dispatchPrecondition(condition: .onQueue(queue))
-        guard !closed else { return .failure(VaultFailure.locked) }
+        guard !closed.withLock({ $0 }) else { return .failure(VaultFailure.locked) }
         if session == nil { session = abi.open(region.bridgeCode) }
         guard let session else { return .failure(VaultFailure.generic) }
         let buffer = payload.withUnsafeBytes { abi.call(session, $0) }

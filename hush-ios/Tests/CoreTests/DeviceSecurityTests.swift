@@ -113,6 +113,14 @@ import UIKit
         #expect(try await store.load() == original)
     }
 
+    /// A Keychain that cannot answer is no reason to ask for the token again, or to forget the pins.
+    @Test(arguments: [(errSecNotAvailable, true), (errSecAuthFailed, true), (errSecInternalComponent, true),
+                      (errSecInteractionNotAllowed, true), (errSecItemNotFound, false)])
+    func onlyNotFoundMeansThatNoTokenIsSaved(status: OSStatus, isSaved: Bool) async {
+        let store = KeychainCredentialStore(service: "HushTests-\(UUID().uuidString)", findItem: { _ in status })
+        #expect(await store.hasCredential() == isSaved)
+    }
+
     @Test func deleteSucceedsWhenNothingIsSaved() async throws {
         let store = KeychainCredentialStore(service: "HushTests-\(UUID().uuidString)")
         try await store.delete()

@@ -188,7 +188,7 @@ struct SecretListView: View {
                 .accessibilityIdentifier("add-button")
         }
         ToolbarItemGroup(placement: .bottomBar) {
-            Button { model.sheet = .settings } label: { Label("Settings", systemImage: "gearshape") }
+            Button { model.openSettings() } label: { Label("Settings", systemImage: "gearshape") }
                 .keyboardShortcut(",", modifiers: .command)
                 .accessibilityIdentifier("settings-button")
             Spacer()

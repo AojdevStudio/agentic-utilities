@@ -76,7 +76,7 @@ struct ValueField<Field: Hashable>: View {
         }
         .buttonBorderShape(.capsule)
         .labelStyle(.titleOnly)
-        .tint(.hushPasteTint)
+        .tint(.hushFill)
         .disabled(isFrozen)
         .accessibilityIdentifier("\(identifier)-paste")
         Group {
@@ -89,6 +89,8 @@ struct ValueField<Field: Hashable>: View {
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
+        // The accent on its own pale fill stays under 4.5:1.
+        .foregroundStyle(Color(uiColor: .label))
     }
 
     @ViewBuilder

@@ -54,7 +54,7 @@ struct ConnectView: View {
                         model.tokenDraft = first.trimmingCharacters(in: .whitespacesAndNewlines)
                     }
                     .buttonBorderShape(.capsule)
-                    .tint(.hushPasteTint)
+                    .tint(.hushFill)
                     .disabled(model.isConnecting)
                     .accessibilityIdentifier("token-paste")
                     if typeSize.isAccessibilitySize {

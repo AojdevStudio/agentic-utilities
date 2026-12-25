@@ -23,7 +23,7 @@ struct SentProject: Equatable {
 
 /// A project that was not saved, or may not be.
 struct ProjectProblem: Equatable {
-    enum Reason: Equatable { case failure(VaultFailure), unconfirmed, sameName, longName }
+    enum Reason: Equatable { case failure(VaultFailure), unconfirmed, notFound, sameName, longName }
 
     var naming: ProjectNaming
     let reason: Reason
@@ -31,6 +31,7 @@ struct ProjectProblem: Equatable {
     var title: String {
         switch reason {
         case .unconfirmed: "Hush could not confirm the project"
+        case .notFound: "Bitwarden does not show \(naming.name)"
         case .failure, .sameName: "\(naming.name) was not saved"
         case .longName: "This name is too long"
         }
@@ -41,7 +42,10 @@ struct ProjectProblem: Equatable {
         case .failure(.readOnly):
             "Your access token cannot change projects here. In Bitwarden, give its machine account write access, then try again."
         case .failure(let failure): failure.message(in: .vault)
+        case .unconfirmed where naming.place != .list:
+            "\(naming.name) may or may not be saved. Refresh, then choose the project for this secret."
         case .unconfirmed: "\(naming.name) may or may not be saved. Refresh to see if it is there."
+        case .notFound: "It was probably not saved. Try again."
         case .sameName: "There is already a project with this name. Use another name."
         case .longName: "A project name can have \(SecretLimits.key.characters.formatted()) characters, fewer with accents, emoji or other alphabets."
         }
@@ -87,6 +91,9 @@ extension AppModel {
         }
         guard !isTaken else { return showProjectProblem(.sameName, of: sent) }
         let started = epoch
+        // Nothing is chosen until the answer is clear. A lost one must not leave the secret in the project before.
+        let before = projectOfForm(naming.place)
+        setProject(nil, in: sent)
         sentProject = sent
         let outcome = await store.saveProject(ProjectEdit(id: naming.id, name: naming.name))
         guard started == epoch else {
@@ -95,19 +102,33 @@ extension AppModel {
             return
         }
         sentProject = nil
-        let isFormOpen = naming.place != .list && sent.sheet == sheetGeneration
         switch outcome {
         case .saved(let project):
-            guard naming.id == nil else { return }
-            switch naming.place {
-            case .list: projectFilter = project.id
-            case .add: if isFormOpen { changeDraft(\.projectID, to: project.id) }
-            case .edit: if isFormOpen { changeEdit(\.projectID, to: project.id) }
-            }
+            if naming.place == .list, naming.id == nil { projectFilter = project.id }
+            setProject(project.id, in: sent)
         case .rejected(let failure):
+            setProject(before, in: sent)
             showProjectProblem(.failure(failure), of: sent)
         case .unconfirmed:
             showProjectProblem(.unconfirmed, of: sent)
+        }
+    }
+
+    private func projectOfForm(_ place: ProjectNaming.Place) -> ProjectID? {
+        switch place {
+        case .list: nil
+        case .add: draft.projectID
+        case .edit: edit?.projectID
+        }
+    }
+
+    /// Only in the form that asked, while it is open.
+    private func setProject(_ project: ProjectID?, in sent: SentProject) {
+        guard sent.sheet == sheetGeneration else { return }
+        switch sent.naming.place {
+        case .list: break
+        case .add: changeDraft(\.projectID, to: project)
+        case .edit: changeEdit(\.projectID, to: project)
         }
     }
 
@@ -115,6 +136,8 @@ extension AppModel {
     private func showProjectProblem(_ reason: ProjectProblem.Reason, of sent: SentProject) {
         var naming = sent.naming
         if sent.sheet != sheetGeneration { naming.place = .list }
+        // A question that waits behind the form comes back after this one.
+        if let waiting = projectProblem, waiting.reason == .unconfirmed { waitingProjectProblem = waiting }
         projectProblem = ProjectProblem(naming: naming, reason: reason)
     }
 
@@ -127,8 +150,10 @@ extension AppModel {
         while isRefreshing, started == epoch, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         guard started == epoch else { return }
         let isAnswered = await refresh()
-        guard started == epoch, !isAnswered else { return }
-        showProjectProblem(.unconfirmed, of: SentProject(naming: naming, sheet: form))
+        guard started == epoch else { return }
+        let sent = SentProject(naming: naming, sheet: form)
+        guard isAnswered, let catalog = store.phase.catalog else { return showProjectProblem(.unconfirmed, of: sent) }
+        if !naming.isDone(in: catalog) { showProjectProblem(.notFound, of: sent) }
     }
 }
 

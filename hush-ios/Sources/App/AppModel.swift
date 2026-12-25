@@ -177,7 +177,17 @@ extension SessionPhase {
     var deletesOnTheWay: Set<SecretID> = []
     var projectNaming: ProjectNaming?
     var isNamingProject = false { didSet { updateListAlert() } }
-    var projectProblem: ProjectProblem? { didSet { updateListAlert() } }
+    var projectProblem: ProjectProblem? {
+        didSet {
+            if projectProblem == nil, let waiting = waitingProjectProblem {
+                waitingProjectProblem = nil
+                projectProblem = waiting
+            }
+            updateListAlert()
+        }
+    }
+    /// An unknown project whose question nobody saw yet, because a form had one of its own.
+    @ObservationIgnored var waitingProjectProblem: ProjectProblem?
     var sentProject: SentProject?
     /// The unknown project that is looked for right now. A lock meanwhile keeps its name.
     var checkedProject: ProjectNaming?
@@ -342,7 +352,8 @@ extension SessionPhase {
             if isSaving { editing?.patch.isUnconfirmed = true }
         }
         let unknownDelete = sentDelete ?? deleteProblem.flatMap { $0.failure == nil ? $0.secret : nil }
-        let unknownProject = sentProject?.naming ?? checkedProject ?? projectProblem.flatMap { $0.reason == .unconfirmed ? $0.naming : nil }
+        let unknownProject = sentProject?.naming ?? checkedProject
+            ?? [projectProblem, waitingProjectProblem].compactMap(\.self).first { $0.reason == .unconfirmed }?.naming
         return Unfinished(
             vault: store.vaultIdentity, draft: isDraftUnsent ? draft : nil, edit: editing, delete: unknownDelete,
             project: unknownProject, selection: selection
@@ -421,6 +432,7 @@ extension SessionPhase {
         copyProblem = nil
         projectNaming = nil
         isNamingProject = false
+        waitingProjectProblem = nil
         projectProblem = nil
         sentProject = nil
         checkedProject = nil

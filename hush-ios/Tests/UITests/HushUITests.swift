@@ -493,6 +493,7 @@ import XCTest
         nameProject("Rename project", " two")
         let renamed = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Website two'")).firstMatch
         XCTAssertTrue(renamed.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.alerts.firstMatch.exists, "a failure names the project too")
         attachScreenshot("project-renamed")
     }
 

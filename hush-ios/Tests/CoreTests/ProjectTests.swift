@@ -178,6 +178,107 @@ import Testing
         #expect(sent.withLock { $0.count } == 1)
     }
 
+    /// Opens a form with a project chosen.
+    private func open(_ place: ProjectNaming.Place, in model: AppModel) async {
+        if place == .add {
+            model.openCreate()
+            model.changeDraft(\.projectID, to: Fixture.cafe.id)
+        } else {
+            model.selection = Fixture.stripe.id
+            await model.loadDetail(Fixture.stripe.id)
+            model.beginEdit(Fixture.stripe.id)
+        }
+    }
+
+    private func chosen(_ place: ProjectNaming.Place, in model: AppModel) -> ProjectID? {
+        place == .add ? model.draft.projectID : model.edit?.projectID
+    }
+
+    /// The reply was lost. The project from before must not stay chosen, or Save puts the secret there.
+    @Test(arguments: [ProjectNaming.Place.add, .edit])
+    func aLostReplyLeavesNoProjectChosen(place: ProjectNaming.Place) async throws {
+        let listed = OSAllocatedUnfairLock(initialState: [Fixture.infra, Fixture.cafe])
+        let model = await openModel(failure: "unknown_write", projects: { listed.withLock { $0 } })
+        await open(place, in: model)
+        #expect(chosen(place, in: model) != nil)
+        await save("Shop", place: place, in: model)
+        #expect(model.projectProblem?.reason == .unconfirmed)
+        #expect(chosen(place, in: model) == nil)
+
+        let naming = try #require(model.projectProblem?.naming)
+        model.projectProblem = nil
+        await model.checkProject(naming)
+        #expect(model.projectProblem?.reason == .notFound)
+        model.projectProblem = nil
+        listed.withLock { $0.append(Project(id: ProjectID(UUID()), name: "Shop")) }
+        await model.checkProject(naming)
+        #expect(model.projectProblem == nil)
+        #expect(chosen(place, in: model) == nil, "Hush does not guess, the person chooses")
+
+        if place == .add {
+            model.changeDraft(\.key, to: "KEY")
+            model.changeDraft(\.value, to: "value")
+            await model.saveDraft()
+            #expect(model.draft.invalid == .missingProject)
+        } else {
+            await model.saveEdit()
+            #expect(model.edit?.invalid == .missingProject)
+        }
+    }
+
+    /// Nothing was made, so the choice from before is still the right one.
+    @Test(arguments: [ProjectNaming.Place.add, .edit])
+    func aRefusedProjectKeepsTheChoice(place: ProjectNaming.Place) async {
+        let model = await openModel(failure: "read_only")
+        await open(place, in: model)
+        let before = chosen(place, in: model)
+        await save("Shop", place: place, in: model)
+        #expect(model.projectProblem?.reason == .failure(.readOnly))
+        #expect(chosen(place, in: model) == before)
+    }
+
+    /// Hush locks while the project is on its way. The form comes back without the project from before.
+    @Test(arguments: [ProjectNaming.Place.add, .edit], [true, false])
+    func aFormComesBackWithoutTheProjectFromBefore(place: ProjectNaming.Place, arrived: Bool) async {
+        let (left, gate) = (Gate(), Gate())
+        let listed = OSAllocatedUnfairLock(initialState: [Fixture.infra, Fixture.cafe])
+        let model = await openModel(hold: { await left.open(); await gate.wait() }, projects: { listed.withLock { $0 } })
+        await open(place, in: model)
+        async let save: Void = save("Shop", place: place, in: model)
+        await left.wait()
+        model.enterBackground()
+        await gate.open()
+        await save
+        if arrived { listed.withLock { $0.append(Project(id: ProjectID(UUID()), name: "Shop")) } }
+        model.enterForeground()
+        await model.unlockByItself()
+        #expect(model.sheet == (place == .add ? .create : .edit))
+        #expect(chosen(place, in: model) == nil)
+        #expect(model.projectProblem?.reason == (arrived ? nil : .unconfirmed))
+    }
+
+    /// The question about one project waits behind a form. A problem of that form must not push it out.
+    @Test func aQuestionBehindAFormComesBack() async {
+        let (left, gate) = (Gate(), Gate())
+        let model = await openModel(failure: "unknown_write", hold: { await left.open(); await gate.wait() })
+        async let save: Void = save("Shop", in: model)
+        await left.wait()
+        model.openCreate()
+        await gate.open()
+        await save
+        #expect(model.projectProblem?.naming.name == "Shop")
+        model.nameProject(ProjectNaming(place: .add, name: Fixture.infra.name))
+        model.isNamingProject = false
+        await model.saveProject()
+        #expect(model.projectProblem?.reason == .sameName)
+        model.projectProblem = nil
+        #expect(model.projectProblem?.naming.name == "Shop")
+        #expect(model.projectProblem?.naming.place == .list)
+        model.lock()
+        #expect(model.projectProblem == nil)
+        #expect(model.waitingProjectProblem == nil)
+    }
+
     /// The form that would show the problem can close by itself. The list shows it then.
     @Test func aProblemMovesToTheListWhenItsFormCloses() async {
         let model = await openModel(failure: "unknown_write")

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
+# Tests Hush on the newest simulators. Usage: test.sh [iPhone|iPad ...]. Without a name it tests both.
 set -euo pipefail
+[[ $# -gt 0 ]] || set -- iPhone iPad
 cd "$(dirname "$0")/.."
 command -v xcodegen >/dev/null
 if [[ ! -d .build/HushBridge.xcframework ]]; then
@@ -7,7 +9,7 @@ if [[ ! -d .build/HushBridge.xcframework ]]; then
 fi
 xcodegen generate
 mkdir -p .build/results
-for family in iPhone iPad; do
+for family in "$@"; do
   destination=$(xcrun simctl list devices available -j | python3 -c '
 import json,re,sys
 family=sys.argv[1]

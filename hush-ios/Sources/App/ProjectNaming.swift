@@ -55,9 +55,17 @@ extension AppModel {
         return sentProject.naming.place != .list && sentProject.sheet == sheetGeneration
     }
 
+    /// A project is on its way, or Hush looks for one.
+    var isProjectBusy: Bool { sentProject != nil || checkedProject != nil }
+
     /// Asks for a name. One project is saved at a time, so a second Save cannot make the same one twice.
     func nameProject(_ naming: ProjectNaming) {
-        guard sentProject == nil, naming.place != .list || isSheetGone else { return }
+        guard !isProjectBusy, naming.place != .list || isSheetGone else { return }
+        // One project is unknown at a time. Its question comes first, here if it still waits behind a form.
+        if projectProblem?.reason == .unconfirmed {
+            projectProblem?.naming.place = naming.place
+            return
+        }
         // An Edit that still waits for its secret gives way to what the person opened since.
         editRequest = nil
         projectNaming = naming
@@ -87,7 +95,7 @@ extension AppModel {
         let outcome = await store.saveProject(ProjectEdit(id: naming.id, name: naming.name))
         guard started == epoch else {
             // Hush locked while this waited for its turn. Nothing left, so nothing is unknown.
-            if case .rejected = outcome, unfinished?.project?.name == naming.name { unfinished?.project = nil }
+            if case .rejected = outcome, unfinished?.project?.name == naming.name, unfinished?.project?.id == naming.id { unfinished?.project = nil }
             return
         }
         sentProject = nil
@@ -203,7 +211,7 @@ struct ProjectPicker: View {
             Button { model.nameProject(ProjectNaming(place: place)) } label: {
                 Label("New project", systemImage: "folder.badge.plus")
             }
-            .disabled(model.sentProject != nil)
+            .disabled(model.isProjectBusy)
         } label: {
             HStack(spacing: 6) {
                 Text("Project").foregroundStyle(Color.primary)

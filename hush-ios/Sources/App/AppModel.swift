@@ -52,7 +52,7 @@ struct Draft: Equatable {
 }
 
 /// What the person was in the middle of when the app went to the background. The next unlock puts it
-/// back. It lives only in memory, and no view can read it. It never holds a value from the vault.
+/// back. It lives only in memory, and no view reads it. It never holds a value from the vault.
 struct Unfinished {
     /// Where the work belongs. A token that was replaced during a lock can open another vault.
     let vault: VaultIdentity?

@@ -221,7 +221,7 @@ struct NewProjectButton: View {
     let model: AppModel
     var body: some View {
         Button { model.nameProject(ProjectNaming(place: .list)) } label: { Label("New project", systemImage: "folder.badge.plus") }
-            .disabled(model.sentProject != nil)
+            .disabled(model.isProjectBusy)
             .accessibilityIdentifier("new-project")
     }
 }
@@ -233,7 +233,7 @@ struct RenameProjectButton: View {
         Button { model.nameProject(ProjectNaming(place: .list, id: project.id, name: project.name)) } label: {
             Label("Rename \(project.name)", systemImage: "pencil")
         }
-        .disabled(model.sentProject != nil)
+        .disabled(model.isProjectBusy)
     }
 }
 

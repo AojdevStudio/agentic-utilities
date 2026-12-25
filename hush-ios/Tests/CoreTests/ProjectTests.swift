@@ -334,9 +334,13 @@ import Testing
         model.projectProblem = nil
         let check = Task { await model.checkProject(ProjectNaming(place: .list, name: "Shop")) }
         await asked.wait()
+        // Another project would wait behind the look, and the lock would remember only that one.
+        let other = Task { await save("Billing", in: model) }
+        for _ in 0 ..< 20 { await Task.yield() }
         model.enterBackground()
         await gate.open()
         await check.value
+        await other.value
         model.enterForeground()
         await model.unlockByItself()
         #expect(model.projectProblem?.naming.name == "Shop")
@@ -374,6 +378,17 @@ import Testing
         #expect(await refresh == false)
         await check
         #expect(model.projectProblem == problem)
+    }
+
+    /// One project is unknown at a time. A form that wants another one hears about the first.
+    @Test func aQuestionThatWaitsBehindAFormComesFirst() async {
+        let model = await openModel(failure: "unknown_write")
+        await save("Shop", in: model)
+        model.sheet = .create
+        model.nameProject(ProjectNaming(place: .add))
+        #expect(!model.isNamingProject)
+        #expect(model.projectProblem?.naming == ProjectNaming(place: .add, name: "Shop"))
+        #expect(sent.withLock { $0.count } == 1)
     }
 
     /// The Lock button erases typed text. A project that may still arrive is named after the unlock.
@@ -430,6 +445,7 @@ import Testing
             }
         }
         for _ in 0 ..< 20 { await Task.yield() }
+        #expect(model.sentDelete != nil || model.sentProject != nil || model.isSaving, "it does not wait yet")
         model.enterBackground()
         await gate.open()
         _ = await refresh.value

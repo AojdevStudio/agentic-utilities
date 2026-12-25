@@ -33,14 +33,12 @@ import XCTest
         launch("fresh")
         let token = app.secureTextFields["token-field"]
         XCTAssertTrue(token.waitForExistence(timeout: patience))
-        token.tap()
-        token.typeText("placeholder-token")
+        type("placeholder-token", into: token)
         app.buttons["connect-button"].tap()
         XCTAssertTrue(app.buttons["add-button"].waitForExistence(timeout: patience))
 
         let search = app.searchFields.firstMatch
-        search.tap()
-        search.typeText("example_token")
+        type("example_token", into: search)
         XCTAssertEqual(element("list-status").label, "3 secrets")
 
         rows().element(boundBy: 0).tap()
@@ -183,14 +181,11 @@ import XCTest
         app.buttons["add-button"].tap()
         chooseProject("Example Beta")
         let key = app.textFields["draft-key"]
-        key.tap()
-        key.typeText("HALF_TYPED")
+        type("HALF_TYPED", into: key)
         let value = element("draft-value")
-        value.tap()
-        value.typeText("placeholder-half")
+        type("placeholder-half", into: value)
         let note = element("draft-note")
-        note.tap()
-        note.typeText("half a note")
+        type("half a note", into: note)
 
         leaveForTheHomeScreen()
         app.activate()
@@ -226,8 +221,7 @@ import XCTest
         XCTAssertTrue(note.waitForExistence(timeout: patience))
         XCTAssertFalse(app.buttons["edit-save"].isEnabled, "nothing changed yet")
         XCTAssertFalse(app.textViews["edit-value"].exists)
-        note.tap()
-        note.typeText("edited note")
+        type("edited note", into: note)
         attachScreenshot("edit-form")
         app.buttons["edit-save"].tap()
         XCTAssertTrue(element("detail-note").waitForExistence(timeout: patience))
@@ -242,8 +236,7 @@ import XCTest
         app.buttons["edit-replace-value"].tap()
         let value = app.textViews["edit-value"]
         XCTAssertTrue(value.waitForExistence(timeout: patience))
-        value.tap()
-        value.typeText("--placeholder \"new\"--\nsecond line")
+        type("--placeholder \"new\"--\nsecond line", into: value)
         attachScreenshot("edit-value")
         app.buttons["edit-save"].tap()
         XCTAssertTrue(element("detail-value-masked").waitForExistence(timeout: patience))
@@ -275,8 +268,7 @@ import XCTest
         tapWhenEnabled(app.buttons["edit-button"])
         let key = app.textFields["edit-key"]
         XCTAssertTrue(key.waitForExistence(timeout: patience))
-        key.tap()
-        key.typeText("_MINE")
+        type("_MINE", into: key)
         let typed = key.value as? String
 
         leaveForTheHomeScreen()
@@ -303,8 +295,7 @@ import XCTest
         tapWhenEnabled(app.buttons["edit-button"])
         let key = app.textFields["edit-key"]
         XCTAssertTrue(key.waitForExistence(timeout: patience))
-        key.tap()
-        key.typeText("_NEW")
+        type("_NEW", into: key)
         app.buttons["edit-save"].tap()
         let check = app.buttons["edit-check"]
         XCTAssertTrue(check.waitForExistence(timeout: patience))
@@ -326,8 +317,7 @@ import XCTest
         tapWhenEnabled(app.buttons["edit-button"])
         let note = element("edit-note")
         XCTAssertTrue(note.waitForExistence(timeout: patience))
-        note.tap()
-        note.typeText("mine")
+        type("mine", into: note)
         app.buttons["edit-save"].tap()
         XCTAssertTrue(element("failure-message").waitForExistence(timeout: patience))
         XCTAssertEqual(note.value as? String, "mine")
@@ -353,8 +343,7 @@ import XCTest
         app.buttons["add-button"].tap()
         let value = element("draft-value")
         XCTAssertTrue(value.waitForExistence(timeout: patience))
-        value.tap()
-        value.typeText("line-one\nline-two")
+        type("line-one\nline-two", into: value)
         XCTAssertEqual(value.value as? String, "line-one\nline-two")
 
         app.buttons["draft-value-hide"].tap()
@@ -370,8 +359,7 @@ import XCTest
         app.buttons["draft-value-generate"].tap()
         XCTAssertNotEqual(value.value as? String, made)
         XCTAssertTrue(app.steppers["draft-value-length"].exists)
-        value.tap()
-        value.typeText("x")
+        type("x", into: value)
         XCTAssertFalse(app.steppers["draft-value-length"].exists, "a tap on Length would overwrite typed text")
         app.buttons["draft-value-generate"].tap()
         attachScreenshot("generated-value")
@@ -390,11 +378,9 @@ import XCTest
         app.buttons["add-button"].tap()
         chooseProject("Example Beta")
         let key = app.textFields["draft-key"]
-        key.tap()
-        key.typeText("SAMPLE_URL")
+        type("SAMPLE_URL", into: key)
         let value = element("draft-value")
-        value.tap()
-        value.typeText("typed-value")
+        type("typed-value", into: value)
         XCTAssertTrue(element("draft-same-key").waitForExistence(timeout: patience))
         attachScreenshot("same-key")
         app.buttons["draft-edit-instead"].tap()
@@ -416,8 +402,7 @@ import XCTest
         let note = element("edit-note")
         XCTAssertTrue(note.waitForExistence(timeout: patience))
         for round in 1...3 {
-            note.tap()
-            note.typeText("a")
+            type("a", into: note)
             app.buttons["edit-save"].tap()
             XCTAssertTrue(element("failure-message").waitForExistence(timeout: patience), "no answer to save \(round)")
             // Save comes back on when the answer to this round is in.
@@ -433,14 +418,11 @@ import XCTest
         app.buttons["add-button"].tap()
         chooseProject("Example Beta")
         let key = app.textFields["draft-key"]
-        key.tap()
-        key.typeText("WITH_NOTE")
+        type("WITH_NOTE", into: key)
         let value = element("draft-value")
-        value.tap()
-        value.typeText("placeholder-note")
+        type("placeholder-note", into: value)
         let note = element("draft-note")
-        note.tap()
-        note.typeText("typed last")
+        type("typed last", into: note)
         app.buttons["draft-save"].tap()
         XCTAssertTrue(element("detail-note").waitForExistence(timeout: patience))
         XCTAssertEqual(element("detail-note").label, "typed last")
@@ -484,15 +466,13 @@ import XCTest
 
         chooseProject("Example Beta")
         let key = app.textFields["draft-key"]
-        key.tap()
-        key.typeText("NEW_PLACEHOLDER")
+        type("NEW_PLACEHOLDER", into: key)
         save.tap()
         XCTAssertEqual(element("draft-error").label, "Enter a value.")
         XCTAssertEqual(app.textFields["draft-key"].value as? String, "NEW_PLACEHOLDER")
 
         let value = element("draft-value")
-        value.tap()
-        value.typeText("placeholder-new")
+        type("placeholder-new", into: value)
         save.tap()
 
         XCTAssertTrue(element("detail-value-masked").waitForExistence(timeout: patience))
@@ -507,11 +487,9 @@ import XCTest
         app.buttons["add-button"].tap()
         chooseProject("Example Alpha")
         let key = app.textFields["draft-key"]
-        key.tap()
-        key.typeText("LOST_PLACEHOLDER")
+        type("LOST_PLACEHOLDER", into: key)
         let value = element("draft-value")
-        value.tap()
-        value.typeText("placeholder-lost")
+        type("placeholder-lost", into: value)
         app.buttons["draft-save"].tap()
 
         XCTAssertTrue(element("pending-summary").waitForExistence(timeout: patience))
@@ -545,8 +523,7 @@ import XCTest
         launch("fresh")
         let token = app.secureTextFields["token-field"]
         XCTAssertTrue(token.waitForExistence(timeout: patience))
-        token.tap()
-        token.typeText("placeholder-token")
+        type("placeholder-token", into: token)
         app.buttons["connect-button"].tap()
         XCTAssertTrue(app.buttons["settings-button"].waitForExistence(timeout: patience))
 
@@ -592,6 +569,33 @@ import XCTest
     /// A row by the start of its label, which is the key.
     private func row(_ key: String) -> XCUIElement {
         rows().matching(NSPredicate(format: "label BEGINSWITH %@", key)).firstMatch
+    }
+
+    /// At least two tests type into each of these.
+    private static let fieldsOfManyTests = ["token-field", "draft-key", "draft-value", "draft-note", "edit-key", "edit-note"]
+
+    /// Taps that gave no focus, in the whole run.
+    private static var lostTaps = 0
+
+    /// Taps a field and types. A simulator that stands still for a while can lose a tap, so one in a whole run is
+    /// repeated, and the log says so. A second one is a field that needs two taps, and that fails.
+    /// So does the first one in a field that only one test types into.
+    private func type(_ text: String, into field: XCUIElement) {
+        field.tap()
+        if !hasFocus(field) {
+            Self.lostTaps += 1
+            print("LOST TAP \(Self.lostTaps) on \(field)")
+            XCTAssertEqual(Self.lostTaps, 1, "more than one tap gave no focus in this run")
+            XCTAssertTrue(Self.fieldsOfManyTests.contains(field.identifier), "\(field) takes no focus")
+            field.tap()
+            XCTAssertTrue(hasFocus(field), "\(field) takes no focus")
+        }
+        field.typeText(text)
+    }
+
+    private func hasFocus(_ field: XCUIElement) -> Bool {
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
+        return XCTWaiter().wait(for: [focused], timeout: patience) == .completed
     }
 
     private func tapWhenEnabled(_ button: XCUIElement) {

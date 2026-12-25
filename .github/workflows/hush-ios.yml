@@ -23,7 +23,7 @@ jobs:
       matrix:
         family: [iPhone, iPad]
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

@@ -15,7 +15,13 @@ struct EditSecretView: View {
         Binding(get: { (model.edit ?? draft)[keyPath: path] }, set: { model.changeEdit(path, to: $0) })
     }
 
+    /// Hide works while the form is frozen too. It changes nothing that is sent.
+    private var isValueHidden: Binding<Bool> {
+        Binding(get: { (model.edit ?? draft).isValueHidden }, set: { model.edit?.isValueHidden = $0 })
+    }
+
     private var isReplacingValue: Bool { draft.newValue != nil }
+    private var hasTypedText: Bool { draft.patch.hasTypedText }
     private var isFrozen: Bool { model.isEditFrozen }
 
     var body: some View {
@@ -63,17 +69,15 @@ struct EditSecretView: View {
                         Text("The value stays as it is.")
                     }
                 }
-                .frozen(isFrozen, focus: $focus)
             }
             .hushListBackground()
             .navigationTitle("Edit secret")
             .navigationBarTitleDisplayMode(.inline)
-            .interactiveDismissDisabled(model.isSaving || draft.isChanged || draft.heldPatch != nil)
+            .interactiveDismissDisabled(model.isSaving || hasTypedText)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { model.cancelEdit() }
+                    DiscardButton(hasTypedText: hasTypedText, identifier: "edit-cancel") { model.cancelEdit() }
                         .disabled(model.isSaving)
-                        .accessibilityIdentifier("edit-cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.isSaving ? "Saving" : "Save") { Task { await model.saveEdit() } }
@@ -88,26 +92,24 @@ struct EditSecretView: View {
     @ViewBuilder
     private var valueRows: some View {
         if isReplacingValue {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("New value").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
-                ValueEditor(label: "New value", identifier: "edit-value", text: Binding(
-                    get: { model.edit?.newValue ?? "" },
-                    set: { text in if model.edit?.newValue != nil { model.changeEdit(\.newValue, to: text) } }
-                ), onCopy: model.copyTyped)
-                .focused($focus, equals: .value)
-                .privacySensitive()
-            }
+            ValueField(label: "New value", identifier: "edit-value", text: Binding(
+                get: { (model.edit ?? draft).newValue ?? "" },
+                set: { text in if model.edit?.newValue != nil { model.changeEdit(\.newValue, to: text) } }
+            ), isHidden: isValueHidden, isFrozen: isFrozen, onCopy: model.copyTyped,
+                focus: $focus, field: .value)
             fieldError(for: [.emptyValue])
             Button("Keep the current value") {
                 model.changeEdit(\.newValue, to: nil)
                 model.changeEdit(\.invalid, to: nil)
             }
+            .disabled(isFrozen)
             .accessibilityIdentifier("edit-keep-value")
         } else {
             Button("Replace value") {
                 model.changeEdit(\.newValue, to: "")
                 if !model.isEditFrozen { focus = .value }
             }
+            .disabled(isFrozen)
             .accessibilityIdentifier("edit-replace-value")
         }
     }
@@ -170,7 +172,7 @@ struct EditSecretView: View {
 
     @ViewBuilder
     private func fieldError(for cases: Set<NewSecret.Invalid>) -> some View {
-        if let invalid = draft.openProblem, cases.contains(invalid) {
+        if let invalid = draft.openProblem(in: catalog), cases.contains(invalid) {
             Text(invalid.message)
                 .font(.footnote)
                 .foregroundStyle(.red)
@@ -201,17 +203,17 @@ struct DeleteAlerts: ViewModifier {
                 Bitwarden keeps it in the trash for 30 days. Until then, an organization owner or admin can restore it in the Bitwarden web app. Hush cannot.
                 """)
             }
-            .alert(item: $model.deleteProblem) { problem in
+            .alert(item: $model.visibleDeleteProblem) { problem in
                 if let failure = problem.failure {
                     Alert(
-                        title: Text("\(problem.key) was not deleted"),
+                        title: Text("\(problem.secret.key) was not deleted"),
                         message: Text(failure.message(in: .vault)),
                         dismissButton: .cancel(Text("OK"))
                     )
                 } else {
                     Alert(
                         title: Text("Hush could not confirm the delete"),
-                        message: Text("\(problem.key) may or may not be deleted. Refresh to see if it is still there."),
+                        message: Text("\(problem.secret.key) may or may not be deleted. Refresh to see if it is still there."),
                         primaryButton: .default(Text("Refresh")) { Task { await model.refresh() } },
                         secondaryButton: .cancel(Text("Not now"))
                     )

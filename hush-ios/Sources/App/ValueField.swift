@@ -1,0 +1,137 @@
+import SwiftUI
+
+/// The box for a secret value, with its tools below it: paste, generate, and hide.
+/// The text shows while it is typed, so a wrong paste is seen before it is saved.
+struct ValueField<Field: Hashable>: View {
+    let label: String
+    let identifier: String
+    @Binding var text: String
+    /// Lives with the typed text, so a hidden value is still hidden when the form comes back after a lock.
+    @Binding var isHidden: Bool
+    /// True while the value may not change. Hide still works then.
+    var isFrozen = false
+    /// Takes copied and cut text. See `ValueEditor`.
+    let onCopy: (String) -> Void
+    let focus: FocusState<Field?>.Binding
+    let field: Field
+
+    /// Set while the person is choosing a generated value.
+    @State private var recipe: ValueRecipe?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(label).font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+            if isHidden {
+                Text(hiddenSummary)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("\(identifier)-hidden")
+            } else {
+                // Typing ends the generated value, so its controls cannot overwrite typed text.
+                ValueEditor(label: label, identifier: identifier, text: Binding(
+                    get: { text },
+                    set: { recipe = nil; text = $0 }
+                ), onCopy: onCopy)
+                    .focused(focus, equals: field)
+                    .frozen(isFrozen, focus: focus)
+                    .privacySensitive()
+                    .frame(minHeight: 24, alignment: .top)
+                    .padding(10)
+                    .background(.fill.tertiary, in: .rect(cornerRadius: 10))
+                    .contentShape(.rect)
+                    // In a form row a tap does not always reach the text view, so the box asks for the focus.
+                    .simultaneousGesture(TapGesture().onEnded {
+                        if !isFrozen, focus.wrappedValue != field { focus.wrappedValue = field }
+                    })
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { tools }
+                VStack(alignment: .leading, spacing: 10) { tools }
+            }
+        }
+        if let recipe { generator(recipe).disabled(isFrozen) }
+        if !isFrozen, let clean = ValueText.withoutStrayEnds(text) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("This value starts or ends with a space or a line break.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button("Remove it") { text = clean }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("\(identifier)-clean")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var tools: some View {
+        // The system button pastes without the "Allow Paste" question.
+        PasteButton(payloadType: String.self) { copied in
+            // The text can arrive after the save left.
+            guard !isFrozen, let first = copied.first else { return }
+            recipe = nil
+            text = first
+        }
+        .buttonBorderShape(.capsule)
+        .labelStyle(.titleOnly)
+        .tint(.hushTint)
+        .disabled(isFrozen)
+        .accessibilityIdentifier("\(identifier)-paste")
+        Group {
+            Button("Generate") { generate(recipe ?? ValueRecipe()) }
+                .disabled(isFrozen)
+                .accessibilityIdentifier("\(identifier)-generate")
+            Button(isHidden ? "Show" : "Hide") { isHidden.toggle() }
+                .disabled(text.isEmpty && !isHidden)
+                .accessibilityIdentifier("\(identifier)-hide")
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+    }
+
+    @ViewBuilder
+    private func generator(_ current: ValueRecipe) -> some View {
+        Stepper(
+            "Length \(current.length)",
+            value: Binding(get: { current.length }, set: { generate(ValueRecipe(length: $0, hasSymbols: current.hasSymbols)) }),
+            in: ValueRecipe.lengths,
+            step: 4
+        )
+        .accessibilityIdentifier("\(identifier)-length")
+        Toggle("Symbols", isOn: Binding(
+            get: { current.hasSymbols },
+            set: { generate(ValueRecipe(length: current.length, hasSymbols: $0)) }
+        ))
+        .accessibilityIdentifier("\(identifier)-symbols")
+    }
+
+    private var hiddenSummary: String {
+        let size = ValueText.size(of: text)
+        let characters = "\(size.characters) \(size.characters == 1 ? "character" : "characters")"
+        return size.lines > 1 ? "Hidden, \(characters) on \(size.lines) lines" : "Hidden, \(characters)"
+    }
+
+    private func generate(_ next: ValueRecipe) {
+        guard !isFrozen else { return }
+        recipe = next
+        text = next.makeValue()
+    }
+}
+
+/// Cancel for a form. It asks before it throws typed text away.
+struct DiscardButton: View {
+    let hasTypedText: Bool
+    let identifier: String
+    let discard: () -> Void
+    @State private var isAsking = false
+
+    var body: some View {
+        Button("Cancel") {
+            if hasTypedText { isAsking = true } else { discard() }
+        }
+        .accessibilityIdentifier(identifier)
+        .confirmationDialog("Throw away what you typed?", isPresented: $isAsking, titleVisibility: .visible) {
+            Button("Throw away", role: .destructive, action: discard)
+                .accessibilityIdentifier("discard-confirm")
+            Button("Keep editing", role: .cancel) {}
+        }
+    }
+}

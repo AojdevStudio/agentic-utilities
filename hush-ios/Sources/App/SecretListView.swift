@@ -78,10 +78,12 @@ struct SecretListView: View {
 
     private func editButton(_ secret: SecretSummary) -> some View {
         Button { model.beginEdit(secret.id) } label: { Label("Edit", systemImage: "pencil") }
+            .disabled(model.isDeleting)
     }
 
     private func deleteButton(_ secret: SecretSummary, role: ButtonRole? = nil) -> some View {
         Button(role: role) { model.askToDelete(secret.id) } label: { Label("Delete", systemImage: "trash") }
+            .disabled(model.isDeleting)
     }
 
     @ViewBuilder
@@ -120,7 +122,7 @@ struct SecretListView: View {
         ToolbarItem(placement: .topBarTrailing) {
             Button { model.openCreate() } label: { Label("Add secret", systemImage: "plus") }
                 .keyboardShortcut("n", modifiers: .command)
-                .disabled(model.store.pendingCreate != nil)
+                .disabled(model.store.pendingCreate != nil || model.isDeleting)
                 .accessibilityIdentifier("add-button")
         }
         ToolbarItemGroup(placement: .bottomBar) {

@@ -9,8 +9,11 @@ struct SecretPatch: Equatable {
     /// The outer nil means unchanged.
     var projectID: ProjectID??
     var value: String?
+    var isValueHidden = false
     /// A save left and its result is unknown.
     var isUnconfirmed = false
+
+    var hasTypedText: Bool { key != nil || note != nil || projectID != nil || value?.isEmpty == false }
 
     /// Opens the form on the secret as it is.
     static let none = SecretPatch()
@@ -44,7 +47,10 @@ struct EditDraft: Equatable {
     var note: String
     var projectID: ProjectID?
     /// Nil keeps the stored value.
-    var newValue: String?
+    var newValue: String? {
+        didSet { if newValue == nil { isValueHidden = false } }
+    }
+    var isValueHidden = false
 
     var invalid: NewSecret.Invalid?
     var notice: EditNotice?
@@ -64,6 +70,7 @@ struct EditDraft: Equatable {
         note = patch.note ?? detail.note
         projectID = patch.projectID ?? detail.projectID
         newValue = patch.value
+        isValueHidden = patch.isValueHidden
         if let base = patch.revision, base != detail.revision { notice = .newerVersion }
     }
 
@@ -78,6 +85,7 @@ struct EditDraft: Equatable {
         note = patch.note ?? ""
         projectID = patch.projectID ?? originalProjectID
         newValue = patch.value
+        isValueHidden = patch.isValueHidden
     }
 
     /// The form right after an unlock. It opens at once, so typed text never waits out of sight.
@@ -102,13 +110,10 @@ struct EditDraft: Equatable {
     }
 
     /// What the last save complained about, until the person fixes that field.
-    var openProblem: NewSecret.Invalid? {
-        switch invalid {
-        case .emptyKey where !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty: nil
-        case .emptyValue where newValue?.isEmpty != true: nil
-        case .missingProject where projectID != nil: nil
-        default: invalid
-        }
+    func openProblem(in catalog: Catalog) -> NewSecret.Invalid? {
+        // The project it already had, or none, is always a valid one to keep.
+        if invalid == .unknownProject, projectID == originalProjectID { return nil }
+        return invalid?.isFixed(key: key, value: newValue, projectID: projectID, in: catalog) == true ? nil : invalid
     }
 
     var isUnconfirmed: Bool { notice == .unconfirmed }
@@ -119,12 +124,17 @@ struct EditDraft: Equatable {
 
     var patch: SecretPatch {
         // Without the secret, the form cannot tell what changed.
-        heldPatch ?? SecretPatch(
+        if var heldPatch {
+            heldPatch.isValueHidden = isValueHidden
+            return heldPatch
+        }
+        return SecretPatch(
             revision: revision,
             key: Self.same(key, originalKey) ? nil : key,
             note: Self.same(note, originalNote) ? nil : note,
             projectID: projectID == originalProjectID ? nil : .some(projectID),
             value: newValue,
+            isValueHidden: isValueHidden,
             isUnconfirmed: isUnconfirmed
         )
     }
@@ -140,7 +150,7 @@ struct EditDraft: Equatable {
 /// A short answer to a delete that did not go through.
 struct DeleteProblem: Identifiable, Equatable {
     let id = UUID()
-    let key: String
+    let secret: SecretSummary
     /// Nil when the result is unknown.
     let failure: VaultFailure?
 }
@@ -150,7 +160,7 @@ extension AppModel {
 
     /// Opens the form at once when the secret is on screen. Otherwise it opens after the read.
     func beginEdit(_ id: SecretID) {
-        guard store.phase.catalog?.secret(id) != nil else { return }
+        guard !isDeleting, sheet == nil, store.phase.catalog?.secret(id) != nil else { return }
         editRequest = id
         selection = id
         openRequestedEdit()
@@ -161,8 +171,6 @@ extension AppModel {
     func openRequestedEdit() {
         guard let id = editRequest, case .loaded(let detail) = detail, detail.id == id else { return }
         editRequest = nil
-        // On a wide screen the person can open another sheet while the secret loads. That one stays.
-        guard sheet == nil else { return }
         present(detail, patch: .none)
     }
 
@@ -178,6 +186,7 @@ extension AppModel {
     }
 
     func cancelEdit() {
+        guard !isSaving else { return }
         editGeneration &+= 1
         isCheckingEdit = false
         edit = nil
@@ -186,6 +195,7 @@ extension AppModel {
 
     /// The sheet can also close by a swipe, which does not clear the draft.
     func sheetClosed() {
+        isSheetGone = sheet == nil
         if sheet != .edit, edit != nil { cancelEdit() }
     }
 
@@ -201,9 +211,9 @@ extension AppModel {
 
     /// Reads the secret for a form that came back after an unlock.
     func readHeldEdit() async {
-        guard !isCheckingEdit, let draft = edit, let patch = draft.heldPatch else { return }
+        guard !isCheckingEdit, let draft = edit, draft.heldPatch != nil else { return }
         edit?.notice = nil
-        await reread(patch, of: draft.id)
+        await reread(draft.patch, of: draft.id)
     }
 
     /// Validates, then sends the edit once. Never retries.
@@ -221,7 +231,9 @@ extension AppModel {
         edit = draft
         let started = epoch
         isSaving = true
+        savesOnTheWay[draft.id, default: 0] += 1
         let outcome = await store.update(change)
+        savesOnTheWay[draft.id, default: 1] -= 1
         guard started == epoch else { return }
         isSaving = false
         switch outcome {
@@ -254,12 +266,12 @@ extension AppModel {
             guard started == epoch, request == editGeneration else { return }
             isCheckingEdit = false
             showDetail(current)
-            present(current, patch: patch)
+            present(current, patch: withLiveHiding(patch))
         } catch {
             guard started == epoch, request == editGeneration else { return }
             isCheckingEdit = false
             if error == .missing {
-                edit = .missing(id, known: store.phase.catalog?.secret(id), patch: patch)
+                edit = .missing(id, known: store.phase.catalog?.secret(id), patch: withLiveHiding(patch))
             } else if edit?.isUnconfirmed == true {
                 // An unknown save stays unknown until a read works.
                 edit?.checkFailure = error
@@ -269,6 +281,13 @@ extension AppModel {
         }
     }
 
+    /// The person can tap Hide while the read runs. The newest choice counts.
+    private func withLiveHiding(_ patch: SecretPatch) -> SecretPatch {
+        var patch = patch
+        if let edit { patch.isValueHidden = edit.isValueHidden }
+        return patch
+    }
+
     /// Shows the form over `detail`, or closes it when an unconfirmed save turns out to be in place.
     private func present(_ detail: SecretDetail, patch: SecretPatch) {
         var draft = EditDraft(detail, patch: patch)
@@ -276,7 +295,12 @@ extension AppModel {
             if let catalog = store.phase.catalog, let change = try? draft.validated(in: catalog), change.matches(detail) {
                 return finishEdit(with: detail)
             }
-            if draft.notice == nil { draft.notice = .notSaved }
+            // A save that left before a lock can still arrive, so an old version proves nothing yet.
+            if savesOnTheWay[draft.id, default: 0] > 0 {
+                draft.notice = .unconfirmed
+            } else if draft.notice == nil {
+                draft.notice = .notSaved
+            }
         }
         edit = draft
         sheet = .edit
@@ -292,6 +316,7 @@ extension AppModel {
     /// Asks first. The question names the secret and its project.
     func askToDelete(_ id: SecretID) {
         guard !isDeleting else { return }
+        editRequest = nil
         deleteTarget = store.phase.catalog?.secret(id)
     }
 
@@ -300,8 +325,13 @@ extension AppModel {
         guard !isDeleting else { return }
         let started = epoch
         isDeleting = true
+        // An Edit that still waits for its secret must not open over the answer.
+        editRequest = nil
+        sentDelete = secret
         let outcome = await store.delete(secret)
         guard started == epoch else { return }
+        // The reply is in, so a lock from here on must not call this delete unknown.
+        sentDelete = nil
         defer { if started == epoch { isDeleting = false } }
         switch outcome {
         case .deleted:
@@ -310,9 +340,9 @@ extension AppModel {
             // The list and the open secret were out of date. Show what is there now.
             if failure == .missing || failure == .conflict { await refresh() }
             guard started == epoch else { return }
-            deleteProblem = DeleteProblem(key: secret.key, failure: failure)
+            deleteProblem = DeleteProblem(secret: secret, failure: failure)
         case .unconfirmed:
-            deleteProblem = DeleteProblem(key: secret.key, failure: nil)
+            deleteProblem = DeleteProblem(secret: secret, failure: nil)
         }
     }
 }

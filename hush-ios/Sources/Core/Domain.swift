@@ -145,6 +145,15 @@ nonisolated struct NewSecret: Sendable {
 
     enum Invalid: Error, Hashable, Sendable {
         case emptyKey, emptyValue, missingProject, unknownProject
+
+        /// True once the person fixed the field that this is about. A nil value is one that stays as it is.
+        func isFixed(key: String, value: String?, projectID: ProjectID?, in catalog: Catalog) -> Bool {
+            switch self {
+            case .emptyKey: !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            case .emptyValue: value?.isEmpty != true
+            case .missingProject, .unknownProject: projectID.flatMap { catalog.project($0) } != nil
+            }
+        }
     }
 
     /// Trims the key. Keeps value and note as typed. The project must exist in `catalog`.

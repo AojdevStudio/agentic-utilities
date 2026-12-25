@@ -16,7 +16,7 @@ struct SecretDetailView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Edit") { model.beginEdit(id) }
-                        .disabled(!isLoaded)
+                        .disabled(!isLoaded || model.isDeleting)
                         .keyboardShortcut("e", modifiers: .command)
                         .accessibilityIdentifier("edit-button")
                 }

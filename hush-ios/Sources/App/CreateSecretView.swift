@@ -9,6 +9,11 @@ struct CreateSecretView: View {
 
     private enum Field { case key, value, note }
 
+    /// Hiding changes nothing that is sent, so it does not wait for the save.
+    private var isValueHidden: Binding<Bool> {
+        Binding(get: { model.draft.isValueHidden }, set: { model.draft.isValueHidden = $0 })
+    }
+
     private func field<Value>(_ path: WritableKeyPath<Draft, Value>) -> Binding<Value> {
         Binding(get: { model.draft[keyPath: path] }, set: { model.changeDraft(path, to: $0) })
     }
@@ -17,34 +22,35 @@ struct CreateSecretView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Project", selection: field(\.projectID)) {
-                        Text("Choose").tag(ProjectID?.none)
-                        ForEach(catalog.projects) { project in
-                            Text(project.name).tag(Optional(project.id))
+                    // Not one switch for the section: Hide has to work while the save runs.
+                    Group {
+                        Picker("Project", selection: field(\.projectID)) {
+                            Text("Choose").tag(ProjectID?.none)
+                            ForEach(catalog.projects) { project in
+                                Text(project.name).tag(Optional(project.id))
+                            }
                         }
+                        .accessibilityIdentifier("draft-project")
+                        fieldError(for: [.missingProject, .unknownProject])
+
+                        TextField("Key", text: field(\.key))
+                            .font(.body.monospaced())
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($focus, equals: .key)
+                            .submitLabel(.next)
+                            .onSubmit { focus = .value }
+                            .accessibilityIdentifier("draft-key")
+                        fieldError(for: [.emptyKey])
+                        sameSecretNotice
                     }
-                    .accessibilityIdentifier("draft-project")
-                    fieldError(for: [.missingProject, .unknownProject])
+                    .frozen(model.isSaving, focus: $focus)
 
-                    TextField("Key", text: field(\.key))
-                        .font(.body.monospaced())
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($focus, equals: .key)
-                        .submitLabel(.next)
-                        .onSubmit { focus = .value }
-                        .accessibilityIdentifier("draft-key")
-                    fieldError(for: [.emptyKey])
-
-                    SecureField("Value", text: field(\.value))
-                        .font(.body.monospaced())
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .textContentType(.none)
-                        .focused($focus, equals: .value)
-                        .submitLabel(.next)
-                        .onSubmit { focus = .note }
-                        .accessibilityIdentifier("draft-value")
+                    ValueField(
+                        label: "Value", identifier: "draft-value", text: field(\.value),
+                        isHidden: isValueHidden, isFrozen: model.isSaving, onCopy: model.copyTyped,
+                        focus: $focus, field: .value
+                    )
                     fieldError(for: [.emptyValue])
 
                     TextField("Note (optional)", text: field(\.note), axis: .vertical)
@@ -53,12 +59,12 @@ struct CreateSecretView: View {
                         .focused($focus, equals: .note)
                         .privacySensitive()
                         .accessibilityIdentifier("draft-note")
+                        .frozen(model.isSaving, focus: $focus)
                 }
-                .frozen(model.isSaving, focus: $focus)
 
                 if let failure = model.draft.failure {
                     Section {
-                        FailureMessage(failure: failure, context: .vault)
+                        FailureMessage(failure: failure, context: .add)
                         Text("Your draft is kept. Nothing was saved.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -68,12 +74,11 @@ struct CreateSecretView: View {
             .hushListBackground()
             .navigationTitle("Add secret")
             .navigationBarTitleDisplayMode(.inline)
-            .interactiveDismissDisabled(model.isSaving)
+            .interactiveDismissDisabled(model.isSaving || model.draft.hasTypedText)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { model.cancelCreate() }
+                    DiscardButton(hasTypedText: model.draft.hasTypedText, identifier: "draft-cancel") { model.cancelCreate() }
                         .disabled(model.isSaving)
-                        .accessibilityIdentifier("draft-cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.isSaving ? "Saving" : "Save") { Task { await model.saveDraft() } }
@@ -94,8 +99,26 @@ struct CreateSecretView: View {
     }
 
     @ViewBuilder
+    private var sameSecretNotice: some View {
+        let same = model.draft.sameSecrets(in: catalog)
+        if let first = same.first {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("This project has \(same.count == 1 ? "a secret" : "\(same.count) secrets") with this key. Saving adds one more.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("draft-same-key")
+                if same.count == 1 {
+                    Button("Edit that one instead") { Task { await model.editInstead(first) } }
+                        .buttonStyle(.borderless)
+                        .accessibilityIdentifier("draft-edit-instead")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
     private func fieldError(for cases: Set<NewSecret.Invalid>) -> some View {
-        if let invalid = model.draft.invalid, cases.contains(invalid) {
+        if let invalid = model.draft.openProblem(in: catalog), cases.contains(invalid) {
             Text(invalid.message)
                 .font(.footnote)
                 .foregroundStyle(.red)

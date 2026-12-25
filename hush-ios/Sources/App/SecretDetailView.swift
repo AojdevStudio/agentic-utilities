@@ -62,10 +62,6 @@ private struct DetailFields: View {
     let catalog: Catalog
     let detail: SecretDetail
 
-    private enum Copied { case key, id, note }
-    /// What was copied a moment ago. Its label says so for two seconds.
-    @State private var justCopied: Copied?
-
     private var projectName: String {
         detail.projectID.flatMap { catalog.project($0)?.name } ?? "No project"
     }
@@ -73,7 +69,7 @@ private struct DetailFields: View {
     var body: some View {
         List {
             Section {
-                LabeledContent(justCopied == .key ? "Copied" : "Key") {
+                LabeledContent(model.copiedText == .key ? "Copied" : "Key") {
                     Text(detail.key)
                         .font(.body.monospaced())
                         // Not a language, so iOS puts no hyphen into a long key.
@@ -83,7 +79,7 @@ private struct DetailFields: View {
                 }
                 .contextMenu { copyMenu("Copy key", detail.key, .key) }
                 LabeledContent("Project") { Text(projectName).foregroundStyle(Color.hushSecondary) }
-                LabeledContent(justCopied == .id ? "Copied" : "ID") {
+                LabeledContent(model.copiedText == .id ? "Copied" : "ID") {
                     Text(detail.id.fullText)
                         .font(.footnote.monospaced())
                         .foregroundStyle(Color.hushSecondary)
@@ -111,8 +107,9 @@ private struct DetailFields: View {
                         Text("Note")
                         Spacer()
                         if !detail.note.isEmpty {
-                            Button { model.copyNote(detail.note); justCopied = .note } label: {
-                                Label(justCopied == .note ? "Copied note" : "Copy note", systemImage: justCopied == .note ? "checkmark" : "doc.on.doc")
+                            let isCopied = model.copiedText == .note
+                            Button { model.copyNote(detail.note) } label: {
+                                Label(isCopied ? "Copied note" : "Copy note", systemImage: isCopied ? "checkmark" : "doc.on.doc")
                             }
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
@@ -137,15 +134,10 @@ private struct DetailFields: View {
                     .accessibilityIdentifier("delete-button")
             }
         }
-        .task(id: justCopied) {
-            guard justCopied != nil else { return }
-            try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled { justCopied = nil }
-        }
     }
 
-    private func copyMenu(_ title: String, _ text: String, _ what: Copied) -> some View {
-        Button { model.copyPlain(text); justCopied = what } label: { Label(title, systemImage: "doc.on.doc") }
+    private func copyMenu(_ title: String, _ text: String, _ what: CopiedText) -> some View {
+        Button { model.copyPlain(text, as: what) } label: { Label(title, systemImage: "doc.on.doc") }
     }
 
     /// One line when it fits. Narrow columns and large text sizes stack the actions below the label.
@@ -180,7 +172,7 @@ private struct DetailFields: View {
         .accessibilityIdentifier("reveal-button")
     }
 
-    private var isCopied: Bool { model.copiedSecret == detail.id }
+    private var isCopied: Bool { model.isCopied(detail) }
 
     private var copyButton: some View {
         Button {

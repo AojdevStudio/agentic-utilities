@@ -161,6 +161,27 @@ import UIKit
         #expect(model.copyProblem == nil)
     }
 
+    /// Only one thing is on the clipboard, so only one label says "Copied".
+    @Test func onlyTheLastCopySaysCopied() async {
+        let model = await openModel()
+        model.selection = Fixture.stripe.id
+        await model.loadDetail(Fixture.stripe.id)
+        model.copyNote("a note")
+        #expect(model.copiedText == .note)
+        model.copyValue()
+        #expect(model.copiedText == nil)
+        #expect(model.copiedSecret == Fixture.stripe.id)
+        model.copyPlain("KEY", as: .key)
+        #expect(model.copiedText == .key)
+        #expect(model.copiedSecret == nil)
+        let copies = model.copies
+        model.copyValue()
+        model.copyValue()
+        #expect(model.copies == copies + 2)
+        model.lock()
+        #expect(model.copiedText == nil)
+    }
+
     /// Another app copied while a copy waits, and iOS said nothing. The next tap on the same row is a new copy.
     @Test func aTapAfterACopyByAnotherAppCopiesAgain() async {
         let (sent, gate) = (Gate(), Gate())
@@ -302,6 +323,26 @@ import UIKit
         #expect(!model.isRevealed)
         #expect(model.copiedSecret == Fixture.stripe.id)
         model.copyValue()
+        #expect(pasteboard.string == "rotated")
+    }
+
+    /// Copied from the list, changed elsewhere, then opened. The value on the pasteboard is not the one on screen.
+    @Test func aSecretThatChangedSinceItsCopyDoesNotSayCopied() async throws {
+        let (value, revision) = (OSAllocatedUnfairLock(initialState: "old"), OSAllocatedUnfairLock(initialState: "1"))
+        let model = await openModel { id in
+            Reply.detail(SecretDetail(id: id, key: Fixture.stripe.key, value: value.withLock { $0 }, note: "",
+                                      projectID: Fixture.stripeDetail.projectID, revision: revision.withLock { $0 }))
+        }
+        await model.copyValue(of: Fixture.stripe.id)
+        value.withLock { $0 = "rotated" }
+        revision.withLock { $0 = "2" }
+        model.selection = Fixture.stripe.id
+        await model.loadDetail(Fixture.stripe.id)
+        guard case .loaded(let open) = model.detail else { Issue.record("not loaded"); return }
+        #expect(model.copiedSecret == Fixture.stripe.id, "the row was copied")
+        #expect(!model.isCopied(open))
+        model.copyValue()
+        #expect(model.isCopied(open))
         #expect(pasteboard.string == "rotated")
     }
 

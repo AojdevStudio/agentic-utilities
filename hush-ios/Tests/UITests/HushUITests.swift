@@ -725,20 +725,30 @@ import XCTest
             attachScreenshot("sidebar-chosen-\(mode == "YES" ? "dark" : "light")")
             let light = brightness(of: project)
             XCTAssertTrue(mode == "YES" ? light < 0.4 : light > 0.7, "dark: \(mode), \(light)")
+            // The text stands out too: near white on the dark row, near black on the pale one.
+            let text = brightness(of: project, lightest: mode == "YES")
+            XCTAssertTrue(mode == "YES" ? text > 0.85 : text < 0.15, "dark: \(mode), text \(text)")
             app.terminate()
         }
     }
 
-    /// From 0, black, to 1, white. The mean over the whole element. Without a picture it is neither.
-    private func brightness(of element: XCUIElement) -> CGFloat {
+    /// From 0, black, to 1, white. The mean over the whole element, or its darkest or lightest point.
+    /// Without a picture it is neither.
+    private func brightness(of element: XCUIElement, lightest: Bool? = nil) -> CGFloat {
         guard element.exists, !element.frame.isEmpty else { return .nan }
-        let image = element.screenshot().image
-        let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        guard let image = element.screenshot().image.cgImage else { return .nan }
+        let (width, height) = lightest == nil ? (1, 1) : (image.width, image.height)
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        guard let context, let cgImage = image.cgImage, let pixel = context.data?.assumingMemoryBound(to: UInt8.self) else { return .nan }
+        guard let context, let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return .nan }
         context.interpolationQuality = .medium
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return (CGFloat(pixel[0]) + CGFloat(pixel[1]) + CGFloat(pixel[2])) / 765
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var found: CGFloat?
+        for point in 0 ..< width * height {
+            let light = (CGFloat(bytes[point * 4]) + CGFloat(bytes[point * 4 + 1]) + CGFloat(bytes[point * 4 + 2])) / 765
+            found = found.map { lightest == true ? max($0, light) : min($0, light) } ?? light
+        }
+        return found ?? .nan
     }
 
     /// Settings shows the live vault region, opens the bundled notices, and Lock now returns to the lock screen.

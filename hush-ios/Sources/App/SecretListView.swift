@@ -129,9 +129,11 @@ struct SecretListView: View {
     @ViewBuilder
     private func emptyState(rows: [SecretSummary]) -> some View {
         if rows.isEmpty {
-            if !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
+            if !model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if let name = filter.flatMap({ catalog.project($0)?.name }) {
-                    nothingInProject(name, elsewhere: catalog.matching(query: model.query, project: nil).count)
+                    let message = nothingInProject(name, elsewhere: catalog.matching(query: model.query, project: nil).count)
+                    // At the largest text it is taller than what the keyboard leaves.
+                    ViewThatFits(in: .vertical) { message; ScrollView { message } }
                 } else {
                     ContentUnavailableView.search(text: model.query)
                 }
@@ -261,9 +263,11 @@ struct NewProjectButton: View {
 struct RenameProjectButton: View {
     let model: AppModel
     let project: Project
+    /// A swipe action has room for one word.
+    var title: LocalizedStringKey?
     var body: some View {
         Button { model.nameProject(ProjectNaming(place: .list, id: project.id, name: project.name)) } label: {
-            Label("Rename \(project.name)", systemImage: "pencil")
+            Label(title ?? "Rename \(project.name)", systemImage: "pencil")
         }
         .disabled(model.isProjectBusy)
     }

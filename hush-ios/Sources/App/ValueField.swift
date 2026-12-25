@@ -10,6 +10,8 @@ struct ValueField<Field: Hashable>: View {
     @Binding var isHidden: Bool
     /// True while the value may not change. Hide still works then.
     var isFrozen = false
+    /// Lives in the model, so Save and other questions wait for it.
+    @Binding var isAskingToGenerate: Bool
     /// Takes copied and cut text. See `ValueEditor`.
     let onCopy: (String) -> Void
     let focus: FocusState<Field?>.Binding
@@ -20,7 +22,6 @@ struct ValueField<Field: Hashable>: View {
     /// Counts pastes. SwiftUI skips an update when the new text equals the old one by `==`, although its
     /// bytes can differ.
     @State private var pastes = 0
-    @State private var isAskingToGenerate = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -51,6 +52,12 @@ struct ValueField<Field: Hashable>: View {
                 HStack(spacing: 10) { tools }
                 VStack(alignment: .leading, spacing: 10) { tools }
             }
+        }
+        // On the whole box: the tools exist twice, and only one of them is on screen.
+        .confirmationDialog("Replace what is in the box?", isPresented: $isAskingToGenerate, titleVisibility: .visible) {
+            Button("Replace it", role: .destructive) { generate(ValueRecipe()) }
+                .accessibilityIdentifier("generate-confirm")
+            Button("Keep it", role: .cancel) {}
         }
         if let recipe { generator(recipe).disabled(isFrozen) }
         if !isFrozen, let clean = ValueText.withoutStrayEnds(text) {
@@ -87,11 +94,6 @@ struct ValueField<Field: Hashable>: View {
         .hushQuietButton()
         .disabled(isFrozen)
         .accessibilityIdentifier("\(identifier)-generate")
-        .confirmationDialog("Replace what is in the box?", isPresented: $isAskingToGenerate, titleVisibility: .visible) {
-            Button("Replace it", role: .destructive) { generate(ValueRecipe()) }
-                .accessibilityIdentifier("generate-confirm")
-            Button("Keep it", role: .cancel) {}
-        }
         Button(isHidden ? "Show" : "Hide") { isHidden.toggle() }
             .hushQuietButton()
             .disabled(text.isEmpty && !isHidden)

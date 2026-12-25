@@ -6,7 +6,6 @@ struct ConnectView: View {
     @Bindable var model: AppModel
     @AppStorage(AppearanceKey.region) private var savedRegion: Region = .us
     @State private var region: Region = .us
-    @FocusState private var tokenFocused: Bool
 
     private var canConnect: Bool {
         !model.isConnecting && !model.tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -80,7 +79,6 @@ struct ConnectView: View {
                 .autocorrectionDisabled()
                 .textContentType(.none)
                 .font(.body.monospaced())
-                .focused($tokenFocused)
                 .submitLabel(.go)
                 .onSubmit(connect)
                 .disabled(model.isConnecting)

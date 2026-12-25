@@ -111,6 +111,13 @@ extension SessionPhase {
     var detail: DetailState = .idle
     var isRevealed = false
     var copiedSecret: SecretID?
+    /// The version of it. The open secret can be read again meanwhile and have another value.
+    private var copiedRevision: String?
+    /// Counts copied values, so the same one twice is felt twice.
+    private(set) var copies = 0
+    /// A key, an ID or a note that was copied a moment ago.
+    private(set) var copiedText: CopiedText?
+    @ObservationIgnored private var copiedTextNotice: Task<Void, Never>?
     /// A copy from the list that waits for its value.
     var copying: SecretID?
     /// Bumped by every copy and by a lock, so a value that arrives later is dropped.
@@ -131,6 +138,7 @@ extension SessionPhase {
             if sheet != oldValue {
                 sheetGeneration &+= 1
                 isAskingToDiscard = false
+                isAskingToGenerate = false
                 // The question of a form goes with the form.
                 if projectNaming?.place != .list { isNamingProject = false }
                 // The form that would show it is gone, so the list does.
@@ -185,6 +193,8 @@ extension SessionPhase {
     var checkedProject: SentProject?
     /// Cancel asks about typed text. An answer to a project waits for that.
     var isAskingToDiscard = false
+    /// Generate asks before it replaces typed text. Save and an answer to a project wait for that too.
+    var isAskingToGenerate = false
     private(set) var isRefreshing = false
     private(set) var vaultFailure: VaultFailure?
 
@@ -547,10 +557,28 @@ extension SessionPhase {
         copyProblem = nil
         copiedNotice?.cancel()
         copiedSecret = nil
+        copiedTextNotice?.cancel()
+        copiedText = nil
     }
 
-    func showCopied(_ id: SecretID) {
+    /// The label of that text says "Copied" for two seconds, or until something else is copied.
+    func showCopied(_ text: CopiedText) {
+        copiedText = text
+        copiedTextNotice = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { self?.copiedText = nil }
+        }
+    }
+
+    /// True when the value on the pasteboard is the one of this version.
+    func isCopied(_ secret: SecretDetail) -> Bool {
+        copiedSecret == secret.id && (copiedRevision ?? secret.revision) == secret.revision
+    }
+
+    func showCopied(_ id: SecretID, revision: String? = nil) {
         copiedSecret = id
+        copiedRevision = revision
+        copies += 1
         copiedNotice?.cancel()
         copiedNotice = Task { [weak self, lifetime = clipboard.lifetime] in
             let end = ContinuousClock.now + lifetime
@@ -619,7 +647,8 @@ extension SessionPhase {
 
     /// Validates, then sends the create once. Never retries.
     func saveDraft() async {
-        guard !isSaving, !isFormWaitingForProject, !isNamingProject, case .unlocked(let catalog) = store.phase else { return }
+        guard !isSaving, !isFormWaitingForProject, !isNamingProject, !isAskingToGenerate,
+              case .unlocked(let catalog) = store.phase else { return }
         let note = draft.note.isEmpty ? nil : draft.note
         let secret: NewSecret
         do throws(NewSecret.Invalid) {

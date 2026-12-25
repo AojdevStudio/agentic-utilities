@@ -49,7 +49,9 @@ struct ProjectProblem: Equatable {
         case .unconfirmed where naming.place != .list && naming.id == nil:
             "\(naming.name) may or may not be saved. Refresh, then choose the project for this secret."
         case .unconfirmed: "\(naming.name) may or may not be saved. Refresh to see if it is there."
-        case .notFound: "\(naming.name) was probably not saved. Try again."
+        case .notFound where naming.id != nil: "The new name was probably not saved. Try again."
+        case .notFound:
+            "\(naming.name) was probably not saved. If you try again and it still arrives, you have two projects with this name."
         case .sameName: "There is already a project with this name. Use another name."
         case .longName: "A project name can have \(SecretLimits.key.characters.formatted()) characters, fewer with accents, emoji or other alphabets."
         }
@@ -204,7 +206,7 @@ struct ProjectNamingAlerts: ViewModifier {
         Binding(
             get: {
                 guard model.projectProblem?.naming.place == place else { return false }
-                return place == .list ? model.listAlert == .project : !model.isAskingToDiscard && !model.isNamingProject
+                return place == .list ? model.listAlert == .project : !model.isAskingToDiscard && !model.isAskingToGenerate && !model.isNamingProject
             },
             // A form that closes reports this late. By then the problem can belong to the list.
             set: { if !$0, model.projectProblem?.naming.place == place { model.projectProblem = nil } }

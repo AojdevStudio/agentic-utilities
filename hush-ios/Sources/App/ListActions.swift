@@ -7,6 +7,9 @@ struct CopyProblem: Identifiable, Equatable {
     let failure: VaultFailure
 }
 
+/// Text beside the value that has its own copy action on screen.
+enum CopiedText { case key, id, note, organization }
+
 extension AppModel {
     // MARK: Copy
 
@@ -46,19 +49,21 @@ extension AppModel {
     private func copy(_ secret: SecretDetail) {
         hideCopied()
         clipboard.copy(secret.value)
-        showCopied(secret.id)
+        showCopied(secret.id, revision: secret.revision)
     }
 
     /// A key or an ID. Neither is secret, so it stays on the pasteboard like any other copied text.
-    func copyPlain(_ text: String) {
+    func copyPlain(_ text: String, as shown: CopiedText? = nil) {
         hideCopied()
         clipboard.copyPlain(text)
+        if let shown { showCopied(shown) }
     }
 
     /// A note can hold something private, so it leaves the pasteboard like a value.
     func copyNote(_ note: String) {
         hideCopied()
         clipboard.copy(note)
+        showCopied(.note)
     }
 
     /// The pasteboard may hold something else now, also from the Copy menu of iOS or another app, which do not

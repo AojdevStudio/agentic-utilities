@@ -48,7 +48,7 @@ struct VaultView: View {
             .onAppear { model.isSheetOnScreen = true }
         }
         .modifier(ProjectNamingAlerts(model: model, place: .list))
-        .sensoryFeedback(.success, trigger: model.copiedSecret) { _, copied in copied != nil }
+        .sensoryFeedback(.success, trigger: model.copies)
         .modifier(VaultAlerts(model: model, catalog: catalog))
     }
 
@@ -101,7 +101,7 @@ private struct ProjectSidebar: View {
                 row(project.name, "folder", .project(project.id))
                     .accessibilityIdentifier("sidebar-project")
                     .contextMenu { RenameProjectButton(model: model, project: project) }
-                    .swipeActions { RenameProjectButton(model: model, project: project).tint(.hushFill) }
+                    .swipeActions { RenameProjectButton(model: model, project: project, title: "Rename").tint(.hushFill) }
             }
         }
         // Fills the row that was tapped last. A background of our own would bring up a square frame.

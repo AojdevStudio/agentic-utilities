@@ -47,10 +47,11 @@ nonisolated final class FakeABI: Sendable {
                 return session.flatMap { OpaquePointer(bitPattern: $0) }
             },
             call: { [self] _, _ in
-                let earlier = state.withLock {
-                    defer { $0.events.append("call") }
-                    if Thread.isMainThread { $0.callsOnMainThread += 1 }
-                    return $0.events.count { $0 == "call" }
+                let earlier = state.withLock { state in
+                    let earlier = state.events.count { $0 == "call" }
+                    state.events.append("call")
+                    if Thread.isMainThread { state.callsOnMainThread += 1 }
+                    return earlier
                 }
                 callStartedSink.yield()
                 if blocking || earlier == freeCalls { release.wait() }

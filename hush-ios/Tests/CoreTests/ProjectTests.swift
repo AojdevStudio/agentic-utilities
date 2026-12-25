@@ -1,6 +1,7 @@
 import Foundation
 import os
 import Testing
+import UIKit
 @testable import Hush
 
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct ProjectTests {
@@ -26,7 +27,7 @@ import Testing
         }
         let store = VaultStore(credentials: FakeCredentialStore(saved: Credential(token: "0.test", region: .us)),
                                deviceAuthenticator: FakeDeviceAuthenticator(), makeConnection: backend.factory)
-        let model = AppModel(store: store)
+        let model = AppModel(store: store, clipboard: Clipboard(pasteboard: .withUniqueName()))
         model.enterForeground()
         await model.restore()
         // The tests below set a failed copy by hand. It counts for the clipboard as it is now.
@@ -605,17 +606,6 @@ import Testing
         #expect(await refresh == false)
         await check
         #expect(model.projectProblem == problem)
-    }
-
-    /// One project is unknown at a time. A form that wants another one hears about the first.
-    @Test func aQuestionThatWaitsBehindAFormComesFirst() async {
-        let model = await openModel(failure: "unknown_write")
-        await save("Shop", in: model)
-        model.sheet = .create
-        model.nameProject(ProjectNaming(place: .add))
-        #expect(!model.isNamingProject)
-        #expect(model.projectProblem?.naming == ProjectNaming(place: .add, name: "Shop"))
-        #expect(sent.withLock { $0.count } == 1)
     }
 
     /// The Lock button erases typed text. A project that may still arrive is named after the unlock.

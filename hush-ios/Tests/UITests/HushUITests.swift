@@ -628,6 +628,36 @@ import XCTest
     }
 
     /// Settings shows the live vault region, opens the bundled notices, and Lock now returns to the lock screen.
+    /// The sheet with the switch must change too, not only the screen behind it.
+    func testDarkModeChangesTheOpenSettings() {
+        launch("saved")
+        unlock()
+        app.buttons["settings-button"].tap()
+        let version = element("settings-version")
+        XCTAssertTrue(version.waitForExistence(timeout: patience))
+        XCTAssertGreaterThan(brightness(of: version), 0.6)
+        let dark = app.switches["Dark mode"].firstMatch
+        for isDark in [true, false] {
+            // The switch itself sits at the end of its row.
+            dark.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
+                MainActor.assumeIsolated { (brightness(of: version) < 0.4) == isDark }
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: patience), .completed, "dark: \(isDark)")
+        }
+    }
+
+    /// From 0, black, to 1, white. The mean over the whole element.
+    private func brightness(of element: XCUIElement) -> CGFloat {
+        let image = element.screenshot().image
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.interpolationQuality = .medium
+        if let cgImage = image.cgImage { context?.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }
+        return (CGFloat(pixel[0]) + CGFloat(pixel[1]) + CGFloat(pixel[2])) / 765
+    }
+
     func testSettingsShowsRegionNoticesAndLocks() {
         launch("fresh")
         let token = app.secureTextFields["token-field"]

@@ -8,17 +8,18 @@ import UIKit
     private let pasteboard = UIPasteboard.withUniqueName()
     private let defaults = UserDefaults(suiteName: "ListActionsTests-\(UUID().uuidString)")!
 
-    /// Unlocked, with nothing open. `reply` answers reads.
+    /// Unlocked, with nothing open. `secrets` is what the vault has now, and `reply` answers reads.
     private func openModel(
         lifetime: Duration = .seconds(30),
-        reply: @escaping @Sendable (SecretID) async -> Data = { _ in Reply.detail(Fixture.stripeDetail) }
+        reply: @escaping @Sendable (SecretID) async -> Data = { _ in Reply.detail(Fixture.stripeDetail) },
+        secrets: @escaping @Sendable () -> [SecretSummary] = { [Fixture.stripe] }
     ) async -> AppModel {
         let backend = FakeBackend { request in
             switch request {
             case .login: Reply.login()
             case .read(let id): await reply(id)
             case .delete(let secret): Reply.ok(["id": secret.id.rawValue.uuidString])
-            default: Reply.catalog(Catalog(projects: [Fixture.infra, Fixture.cafe], secrets: [Fixture.stripe]))
+            default: Reply.catalog(Catalog(projects: [Fixture.infra, Fixture.cafe], secrets: secrets()))
             }
         }
         let store = VaultStore(credentials: FakeCredentialStore(saved: Credential(token: "0.test", region: .us)),
@@ -97,6 +98,81 @@ import UIKit
         #expect(next.isPinned(Fixture.stripe.id))
         next.togglePin(Fixture.stripe.id)
         #expect(defaults.object(forKey: PinStore.storageKey) == nil)
+    }
+
+    /// Text that was copied later stays, also when it comes from the value box of a form.
+    @Test func aSlowCopyDoesNotReplaceANewerOne() async {
+        for newer in ["typed", "key"] {
+            let (sent, gate) = (Gate(), Gate())
+            let model = await openModel { _ in
+                await sent.open(); await gate.wait()
+                return Reply.detail(Fixture.stripeDetail)
+            }
+            async let copy: Void = model.copyValue(of: Fixture.stripe.id)
+            await sent.wait()
+            if newer == "typed" { model.copyTyped(newer) } else { model.copyPlain(newer) }
+            await gate.open()
+            await copy
+            #expect(pasteboard.string == newer)
+            #expect(model.copiedSecret == nil)
+            #expect(model.copying == nil)
+        }
+    }
+
+    /// The first of two copies fails after the second tap. Only the second one counts.
+    @Test func aFailedCopyDoesNotCancelANewerOne() async {
+        let (sent, gate) = (Gate(), Gate())
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let model = await openModel { _ in
+            let isFirst = reads.withLock { $0 += 1; return $0 == 1 }
+            guard isFirst else { return Reply.detail(Fixture.stripeDetail) }
+            await sent.open(); await gate.wait()
+            return Reply.error("network")
+        }
+        async let first: Void = model.copyValue(of: Fixture.stripe.id)
+        await sent.wait()
+        await model.copyValue(of: Fixture.stripe.id)
+        #expect(reads.withLock { $0 } == 1, "a second tap on a waiting row asks nothing")
+        model.hideCopied()
+        async let second: Void = model.copyValue(of: Fixture.stripe.id)
+        await gate.open()
+        await first
+        await second
+        #expect(model.copyProblem == nil)
+        #expect(model.copiedSecret == Fixture.stripe.id)
+        #expect(pasteboard.string == Fixture.stripeDetail.value)
+    }
+
+    @Test func aFailedCopyWaitsForAnOpenSheet() async {
+        let model = await openModel { _ in Reply.error("network") }
+        model.openCreate()
+        await model.copyValue(of: Fixture.stripe.id)
+        #expect(model.copyProblem != nil)
+        #expect(model.visibleCopyProblem == nil)
+    }
+
+    @Test func pinsOfSecretsThatThisVaultDoesNotHaveAreForgotten() async {
+        let secrets = OSAllocatedUnfairLock(initialState: [Fixture.stripe])
+        let stray = SecretID(UUID())
+        PinStore(defaults: defaults).save([Fixture.stripe.id, stray])
+        let model = await openModel(secrets: { secrets.withLock { $0 } })
+        #expect(PinStore(defaults: defaults).load() == [Fixture.stripe.id])
+
+        secrets.withLock { $0 = [] }
+        await model.refresh()
+        #expect(PinStore(defaults: defaults).load().isEmpty)
+    }
+
+    @Test func anotherTokenForgetsThePinsOfTheOldVault() async {
+        let secrets = OSAllocatedUnfairLock(initialState: [Fixture.stripe])
+        let model = await openModel(secrets: { secrets.withLock { $0 } })
+        model.togglePin(Fixture.stripe.id)
+        model.lock()
+        secrets.withLock { $0 = [] }
+        model.beginReplacingToken()
+        model.tokenDraft = "0.other"
+        #expect(await model.connect(region: .us))
+        #expect(PinStore(defaults: defaults).load().isEmpty)
     }
 
     @Test func aDeleteAndAForgottenTokenDropThePin() async {

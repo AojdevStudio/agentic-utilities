@@ -11,19 +11,19 @@ extension AppModel {
     // MARK: Copy
 
     /// Copies a value without opening the secret. The value goes to the pasteboard and nowhere else.
-    /// The last tap wins.
+    /// The last copy wins, also over one from another screen.
     func copyValue(of id: SecretID) async {
-        guard let secret = store.phase.catalog?.secret(id) else { return }
+        guard copying != id, sentDelete?.id != id, let secret = store.phase.catalog?.secret(id) else { return }
         if case .loaded(let current) = detail, current.id == id { return copy(current) }
-        let started = epoch
+        copyGeneration &+= 1
+        let request = copyGeneration
         copying = id
         do throws(VaultFailure) {
             let fetched = try await store.read(id)
-            guard started == epoch, copying == id else { return }
-            copying = nil
+            guard request == copyGeneration else { return }
             copy(fetched)
         } catch {
-            guard started == epoch, copying == id else { return }
+            guard request == copyGeneration else { return }
             copying = nil
             copyProblem = CopyProblem(secret: secret, failure: error)
         }
@@ -36,8 +36,7 @@ extension AppModel {
     }
 
     private func copy(_ secret: SecretDetail) {
-        // A slower copy that started earlier must not replace this one.
-        copying = nil
+        hideCopied()
         clipboard.copy(secret.value)
         showCopied(secret.id)
     }
@@ -60,5 +59,12 @@ extension AppModel {
 
     func togglePin(_ id: SecretID) {
         pins.formSymmetricDifference([id])
+    }
+
+    /// Forgets pins of secrets that this vault does not have: deleted elsewhere, or from another account.
+    func dropStrayPins() {
+        guard let catalog = store.phase.catalog else { return }
+        let known = pins.filter { catalog.secret($0) != nil }
+        if known != pins { pins = known }
     }
 }

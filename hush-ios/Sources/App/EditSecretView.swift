@@ -203,7 +203,7 @@ struct VaultAlerts: ViewModifier {
                 Bitwarden keeps it in the trash for 30 days. Until then, an organization owner or admin can restore it in the Bitwarden web app. Hush cannot.
                 """)
             }
-            .alert(item: $model.copyProblem) { problem in
+            .alert(item: $model.visibleCopyProblem) { problem in
                 Alert(
                     title: Text("\(problem.secret.key) was not copied"),
                     message: Text(problem.failure.message(in: .vault)),

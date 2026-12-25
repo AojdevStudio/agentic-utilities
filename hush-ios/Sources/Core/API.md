@@ -14,6 +14,7 @@ This is the contract between the Core files and the app views. Everything here l
 | `VaultStore.swift` | `@MainActor @Observable` session state. The only object views call for vault work. |
 | `DeviceSecurity.swift` | `Credential`, `CredentialStore`, `KeychainCredentialStore`, `DeviceAuthenticator`, `LocalDeviceAuthenticator`. |
 | `Clipboard.swift` | `@MainActor` local, expiring pasteboard copy. |
+| `PinStore.swift` | The IDs of pinned secrets in `UserDefaults`. Never a key, a value or a note. |
 
 ## Values
 
@@ -146,10 +147,16 @@ Raw bridge, SDK, and Keychain errors never reach the views. A malformed bridge r
 ```swift
 @MainActor final class Clipboard {
     init(pasteboard: UIPasteboard = .general, lifetime: Duration = .seconds(30))
+    let lifetime: Duration
     func copy(_ value: String)   // localOnly: true, expirationDate: now + lifetime
+    func copyPlain(_ text: String)   // a key or an ID: no expiry, and a lock leaves it
     func clearIfOwned()          // clears only if nothing else was copied since
 }
 ```
+
+## Pins
+
+`PinStore` keeps pinned secrets as a list of UUID strings under `list.pinnedSecretIDs`. The app removes the pins of secrets that the vault does not have after every sign-in, unlock and refresh. Forget token removes them all.
 
 `copy` also schedules `clearIfOwned` after the lifetime. Call `clearIfOwned` on lock if you want the value gone before the system expiry. Call `release` when the app leaves the foreground, so another app can paste the value until the system expiry. After `release`, `clearIfOwned` skips the value. Call `reclaim` when the app is active again, so the next `clearIfOwned` clears it if nothing was copied after it.
 

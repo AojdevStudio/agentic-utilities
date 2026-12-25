@@ -24,13 +24,10 @@ struct CreateSecretView: View {
                 Section {
                     // Not one switch for the section: Hide has to work while the save runs.
                     Group {
-                        Picker("Project", selection: field(\.projectID)) {
-                            Text("Choose").tag(ProjectID?.none)
-                            ForEach(catalog.projects) { project in
-                                Text(project.name).tag(Optional(project.id))
-                            }
-                        }
-                        .accessibilityIdentifier("draft-project")
+                        ProjectPicker(
+                            model: model, catalog: catalog, place: .add, identifier: "draft-project", noneLabel: nil,
+                            selection: field(\.projectID)
+                        )
                         fieldError(for: [.missingProject, .unknownProject])
 
                         TextField("Key", text: field(\.key))
@@ -72,17 +69,20 @@ struct CreateSecretView: View {
                 }
             }
             .hushListBackground()
+            .modifier(ProjectNamingAlerts(model: model, place: .add))
             .navigationTitle("Add secret")
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(model.isSaving || model.draft.hasTypedText)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    DiscardButton(hasTypedText: model.draft.hasTypedText, identifier: "draft-cancel") { model.cancelCreate() }
+                    DiscardButton(
+                        hasTypedText: model.draft.hasTypedText, identifier: "draft-cancel", isAsking: $model.isAskingToDiscard
+                    ) { model.cancelCreate() }
                         .disabled(model.isSaving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.isSaving ? "Saving" : "Save") { Task { await model.saveDraft() } }
-                        .disabled(model.isSaving)
+                        .disabled(model.isSaving || model.isFormWaitingForProject)
                         .keyboardShortcut("s", modifiers: .command)
                         .accessibilityIdentifier("draft-save")
                 }

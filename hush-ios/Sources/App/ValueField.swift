@@ -120,8 +120,8 @@ struct ValueField<Field: Hashable>: View {
 struct DiscardButton: View {
     let hasTypedText: Bool
     let identifier: String
+    @Binding var isAsking: Bool
     let discard: () -> Void
-    @State private var isAsking = false
 
     var body: some View {
         Button("Cancel") {

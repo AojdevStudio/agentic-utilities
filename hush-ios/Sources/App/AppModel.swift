@@ -60,8 +60,13 @@ private struct Unfinished {
     var edit: UnfinishedEdit?
     /// Set when the result of a delete was not known.
     var delete: SecretSummary?
+    /// Set when the result of a project save was not known.
+    var project: ProjectNaming?
     var selection: SecretID?
 }
+
+/// What the list can have to say, the most pressing first.
+enum ListAlert { case delete, copy, project }
 
 enum Sheet: String, Identifiable {
     case create, edit, settings
@@ -108,9 +113,9 @@ extension SessionPhase {
     var copying: SecretID?
     /// Bumped by every copy and by a lock, so a value that arrives later is dropped.
     @ObservationIgnored var copyGeneration: UInt64 = 0
-    var copyProblem: CopyProblem?
+    var copyProblem: CopyProblem? { didSet { updateListAlert() } }
     var visibleCopyProblem: CopyProblem? {
-        get { isSheetGone ? copyProblem : nil }
+        get { listAlert == .copy ? copyProblem : nil }
         set { copyProblem = newValue }
     }
     var pins: Set<SecretID> { didSet { pinStore.save(pins) } }
@@ -118,11 +123,21 @@ extension SessionPhase {
     var sheet: Sheet? {
         didSet {
             // An Edit that still waits for its secret gives way to whatever the person opened since.
+            defer { updateListAlert() }
+            if sheet != oldValue {
+                sheetGeneration &+= 1
+                isAskingToDiscard = false
+                // The question of a form goes with the form.
+                if projectNaming?.place != .list { isNamingProject = false }
+                // The form that would show it is gone, so the list does.
+                projectProblem?.naming.place = .list
+            }
             guard sheet != nil else { return }
             editRequest = nil
-            isSheetGone = false
         }
     }
+    /// Bumped when a sheet opens or closes, so an answer knows whether its form is still the open one.
+    @ObservationIgnored private(set) var sheetGeneration: UInt64 = 0
     var draft = Draft()
     var isSaving = false
     var edit: EditDraft?
@@ -133,14 +148,18 @@ extension SessionPhase {
     /// Bumped when the form closes or reads again, so a late answer is dropped.
     @ObservationIgnored var editGeneration: UInt64 = 0
     /// The secret the delete question is about.
-    var deleteTarget: SecretSummary?
+    var deleteTarget: SecretSummary? { didSet { updateListAlert() } }
     var isDeleting = false
-    var deleteProblem: DeleteProblem?
-    /// False from the moment a sheet opens until it has left the screen. iOS drops an alert that comes up
-    /// behind a sheet, so an answer to a delete or a copy waits for that.
-    var isSheetGone = true
+    var deleteProblem: DeleteProblem? { didSet { updateListAlert() } }
+    /// Set by the sheet itself. A sheet that closed before it came up never was on screen, and iOS then
+    /// does not report that it closed.
+    var isSheetOnScreen = false { didSet { updateListAlert() } }
+    var isSheetGone: Bool { sheet == nil && !isSheetOnScreen }
+    /// The answer that the list shows now. iOS shows one alert at a time and drops one that comes up behind
+    /// a sheet or beside another. So this one stays until the person dismisses it, and then the next follows.
+    private(set) var listAlert: ListAlert?
     var visibleDeleteProblem: DeleteProblem? {
-        get { isSheetGone ? deleteProblem : nil }
+        get { listAlert == .delete ? deleteProblem : nil }
         set { deleteProblem = newValue }
     }
     /// A delete that waits for its reply.
@@ -148,6 +167,14 @@ extension SessionPhase {
     /// Saves that wait for their reply. A lock does not call them back, so it does not clear this.
     /// It counts, because a second save of one secret can leave before the first reply is in.
     @ObservationIgnored var savesOnTheWay: [SecretID: Int] = [:]
+    var projectNaming: ProjectNaming?
+    var isNamingProject = false { didSet { updateListAlert() } }
+    var projectProblem: ProjectProblem? { didSet { updateListAlert() } }
+    var sentProject: SentProject?
+    /// The unknown project that is looked for right now. A lock meanwhile keeps its name.
+    var checkedProject: ProjectNaming?
+    /// Cancel asks about typed text. An answer to a project waits for that.
+    var isAskingToDiscard = false
     private(set) var isRefreshing = false
     private(set) var vaultFailure: VaultFailure?
 
@@ -299,8 +326,10 @@ extension SessionPhase {
             if isSaving { editing?.patch.isUnconfirmed = true }
         }
         let unknownDelete = sentDelete ?? deleteProblem.flatMap { $0.failure == nil ? $0.secret : nil }
+        let unknownProject = sentProject?.naming ?? checkedProject ?? projectProblem.flatMap { $0.reason == .unconfirmed ? $0.naming : nil }
         return Unfinished(
-            draft: sheet == .create && !isSaving ? draft : nil, edit: editing, delete: unknownDelete, selection: selection
+            draft: sheet == .create && !isSaving ? draft : nil, edit: editing, delete: unknownDelete,
+            project: unknownProject, selection: selection
         )
     }
 
@@ -308,15 +337,17 @@ extension SessionPhase {
     private func resumeUnfinished() -> Bool {
         guard let work = unfinished, let catalog = store.phase.catalog else { return false }
         unfinished = nil
+        // Runs last, when it is clear which form came back.
+        defer { resumeProject(work.project, in: catalog) }
+        // Gone from the list means the delete worked. Otherwise it may still be on its way.
+        if let secret = work.delete, catalog.secret(secret.id) != nil {
+            deleteProblem = DeleteProblem(secret: secret, failure: nil)
+        }
         if let editing = work.edit {
             resume(editing, in: catalog)
             return true
         }
         if let id = work.selection, catalog.secret(id) != nil { selection = id }
-        // Gone from the list means the delete worked. Otherwise it may still be on its way.
-        if let secret = work.delete, catalog.secret(secret.id) != nil {
-            deleteProblem = DeleteProblem(secret: secret, failure: nil)
-        }
         guard var draft = work.draft else { return false }
         if let project = draft.projectID, catalog.project(project) == nil {
             draft.projectID = nil
@@ -325,6 +356,17 @@ extension SessionPhase {
         self.draft = draft
         sheet = .create
         return false
+    }
+
+    /// A project that the vault does not show yet may still be on its way.
+    private func resumeProject(_ project: ProjectNaming?, in catalog: Catalog) {
+        guard var naming = project, !naming.isDone(in: catalog) else { return }
+        naming.place = switch sheet {
+        case .create: .add
+        case .edit: .edit
+        case .settings, nil: .list
+        }
+        projectProblem = ProjectProblem(naming: naming, reason: .unconfirmed)
     }
 
     /// Scene is on its way out, or covered by a system prompt. Do not start a prompt now. It would fail
@@ -345,7 +387,7 @@ extension SessionPhase {
         epoch &+= 1
         detailGeneration &+= 1
         sheet = nil
-        isSheetGone = true
+        isSheetOnScreen = false
         draft = Draft()
         isSaving = false
         edit = nil
@@ -359,22 +401,47 @@ extension SessionPhase {
         isRefreshing = false
         hideCopied()
         copyProblem = nil
+        projectNaming = nil
+        isNamingProject = false
+        projectProblem = nil
+        sentProject = nil
+        checkedProject = nil
         vaultFailure = nil
         selection = nil
         detail = .idle
         isRevealed = false
     }
 
+    /// The one place that decides what comes up over the list. A sheet goes first, then a question that the
+    /// person opened, then the answers, one at a time. An edit form that waits for its secret comes last.
+    private func updateListAlert() {
+        let waiting: [ListAlert?] = [
+            deleteProblem == nil ? nil : .delete, copyProblem == nil ? nil : .copy,
+            projectProblem?.naming.place == .list ? .project : nil,
+        ]
+        if !isSheetGone || isAskingOnList {
+            listAlert = nil
+        } else if listAlert == nil || !waiting.contains(listAlert) {
+            listAlert = waiting.compactMap(\.self).first
+        }
+        // Not in the same moment: a tap on "Try again" first clears the answer and then asks its question.
+        if editRequest != nil { Task { [weak self] in self?.openRequestedEdit() } }
+    }
+
+    /// The delete question or the question for a project name.
+    var isAskingOnList: Bool { deleteTarget != nil || (isNamingProject && projectNaming?.place == .list) }
+
     // MARK: Vault
 
-    func refresh() async {
-        guard !isRefreshing else { return }
+    /// True once this call brought in a new list.
+    @discardableResult func refresh() async -> Bool {
+        guard !isRefreshing else { return false }
         let started = epoch
         isRefreshing = true
         defer { if started == epoch { isRefreshing = false } }
         do throws(VaultFailure) {
             try await store.refresh()
-            guard started == epoch else { return }
+            guard started == epoch else { return false }
             vaultFailure = nil
             dropStrayPins()
             if let filter = projectFilter, let catalog = store.phase.catalog, catalog.project(filter) == nil {
@@ -382,8 +449,10 @@ extension SessionPhase {
             }
             if let id = selection, store.phase.catalog?.secret(id) == nil { selection = nil }
             await reloadOpenSecret()
+            return true
         } catch {
             if started == epoch { vaultFailure = error }
+            return false
         }
     }
 
@@ -502,7 +571,7 @@ extension SessionPhase {
 
     /// Validates, then sends the create once. Never retries.
     func saveDraft() async {
-        guard !isSaving, case .unlocked(let catalog) = store.phase else { return }
+        guard !isSaving, !isFormWaitingForProject, case .unlocked(let catalog) = store.phase else { return }
         let note = draft.note.isEmpty ? nil : draft.note
         let secret: NewSecret
         do throws(NewSecret.Invalid) {

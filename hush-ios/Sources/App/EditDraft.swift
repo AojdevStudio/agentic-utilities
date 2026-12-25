@@ -168,8 +168,10 @@ extension AppModel {
         if case .failed(id, _) = detail { Task { await retryDetail() } }
     }
 
+    /// Waits for the read, and until nothing else is on screen. iOS drops a sheet that comes up beside an alert.
     func openRequestedEdit() {
-        guard let id = editRequest, case .loaded(let detail) = detail, detail.id == id else { return }
+        guard let id = editRequest, isSheetGone, listAlert == nil, !isAskingOnList, store.phase.catalog != nil,
+              case .loaded(let detail) = detail, detail.id == id else { return }
         editRequest = nil
         present(detail, patch: .none)
     }
@@ -195,7 +197,7 @@ extension AppModel {
 
     /// The sheet can also close by a swipe, which does not clear the draft.
     func sheetClosed() {
-        isSheetGone = sheet == nil
+        isSheetOnScreen = false
         if sheet != .edit, edit != nil { cancelEdit() }
     }
 
@@ -218,7 +220,8 @@ extension AppModel {
 
     /// Validates, then sends the edit once. Never retries.
     func saveEdit() async {
-        guard !isSaving, !isCheckingEdit, var draft = edit, draft.canSave, case .unlocked(let catalog) = store.phase else { return }
+        guard !isSaving, !isCheckingEdit, !isFormWaitingForProject, var draft = edit, draft.canSave,
+              case .unlocked(let catalog) = store.phase else { return }
         let change: SecretEdit
         do throws(NewSecret.Invalid) {
             change = try draft.validated(in: catalog)

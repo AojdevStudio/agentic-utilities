@@ -55,7 +55,7 @@ extension AppModel {
 
     /// Asks for a name. One project is saved at a time, so a second Save cannot make the same one twice.
     func nameProject(_ naming: ProjectNaming) {
-        guard sentProject == nil else { return }
+        guard sentProject == nil, naming.place != .list || isSheetGone else { return }
         // An Edit that still waits for its secret gives way to what the person opened since.
         editRequest = nil
         projectNaming = naming
@@ -128,7 +128,7 @@ struct ProjectNamingAlerts: ViewModifier {
         Binding(
             get: { model.isNamingProject && model.projectNaming?.place == place },
             // The typed name stays for Save, which can run after the alert is gone.
-            set: { if !$0 { model.isNamingProject = false } }
+            set: { if !$0, model.projectNaming?.place == place { model.isNamingProject = false } }
         )
     }
 
@@ -136,7 +136,7 @@ struct ProjectNamingAlerts: ViewModifier {
         Binding(
             get: {
                 guard model.projectProblem?.naming.place == place else { return false }
-                return place == .list ? model.listAlert == .project : !model.isAskingToDiscard
+                return place == .list ? model.listAlert == .project : !model.isAskingToDiscard && !model.isNamingProject
             },
             // A form that closes reports this late. By then the problem can belong to the list.
             set: { if !$0, model.projectProblem?.naming.place == place { model.projectProblem = nil } }

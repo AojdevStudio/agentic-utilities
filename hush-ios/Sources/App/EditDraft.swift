@@ -170,7 +170,7 @@ extension AppModel {
 
     /// Waits for the read, and until nothing else is on screen. iOS drops a sheet that comes up beside an alert.
     func openRequestedEdit() {
-        guard let id = editRequest, sheet == nil, listAlert == nil, !isAskingOnList, store.phase.catalog != nil,
+        guard let id = editRequest, isSheetGone, listAlert == nil, !isAskingOnList, store.phase.catalog != nil,
               case .loaded(let detail) = detail, detail.id == id else { return }
         editRequest = nil
         present(detail, patch: .none)

@@ -246,6 +246,8 @@ import Testing
         #expect(model.sheet == nil)
         #expect(model.listAlert == .copy)
         model.visibleCopyProblem = nil
+        #expect(model.sheet == nil, "a tap can still ask a question in this moment")
+        await settle()
         #expect(model.sheet == .edit)
         #expect(model.listAlert == nil)
         model.cancelEdit()
@@ -254,7 +256,53 @@ import Testing
         model.editRequest = Fixture.stripe.id
         model.nameProject(ProjectNaming(place: .list))
         model.isNamingProject = false
+        await settle()
         #expect(model.sheet == nil)
+    }
+
+    private func settle() async {
+        for _ in 0 ..< 20 { await Task.yield() }
+    }
+
+    /// "Try again" with an edit form that waits: the question comes, the form does not.
+    @Test func tryAgainGoesBeforeAFormThatWaits() async {
+        let model = await openModel()
+        model.projectProblem = ProjectProblem(naming: ProjectNaming(place: .list, name: "Shop"), reason: .sameName)
+        model.selection = Fixture.stripe.id
+        model.editRequest = Fixture.stripe.id
+        await model.loadDetail(Fixture.stripe.id)
+        model.projectProblem = nil
+        model.nameProject(ProjectNaming(place: .list, name: "Shop"))
+        await settle()
+        #expect(model.isNamingProject)
+        #expect(model.sheet == nil)
+    }
+
+    /// The form was saved by keyboard while its question for a name was open. The question goes with it.
+    @Test func aQuestionOfAFormGoesWithTheForm() async {
+        let model = await openModel()
+        model.openCreate()
+        model.nameProject(ProjectNaming(place: .add))
+        #expect(!model.isAskingOnList)
+        model.sheet = nil
+        #expect(!model.isNamingProject)
+        model.copyProblem = CopyProblem(secret: Fixture.stripe, failure: .network)
+        #expect(model.listAlert == .copy)
+    }
+
+    /// A sheet that is still on its way out holds a form back like an open one.
+    @Test func aFormWaitsUntilTheSheetBeforeItIsGone() async {
+        let model = await openModel()
+        model.selection = Fixture.stripe.id
+        await model.loadDetail(Fixture.stripe.id)
+        model.sheet = .settings
+        model.isSheetOnScreen = true
+        model.sheet = nil
+        model.beginEdit(Fixture.stripe.id)
+        #expect(model.sheet == nil)
+        model.sheetClosed()
+        await settle()
+        #expect(model.sheet == .edit)
     }
 
     /// Hush locked while it looked for the project. The name is not lost.

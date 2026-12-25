@@ -127,6 +127,8 @@ extension SessionPhase {
             if sheet != oldValue {
                 sheetGeneration &+= 1
                 isAskingToDiscard = false
+                // The question of a form goes with the form.
+                if projectNaming?.place != .list { isNamingProject = false }
                 // The form that would show it is gone, so the list does.
                 projectProblem?.naming.place = .list
             }
@@ -422,11 +424,12 @@ extension SessionPhase {
         } else if listAlert == nil || !waiting.contains(listAlert) {
             listAlert = waiting.compactMap(\.self).first
         }
-        openRequestedEdit()
+        // Not in the same moment: a tap on "Try again" first clears the answer and then asks its question.
+        if editRequest != nil { Task { [weak self] in self?.openRequestedEdit() } }
     }
 
     /// The delete question or the question for a project name.
-    var isAskingOnList: Bool { deleteTarget != nil || isNamingProject }
+    var isAskingOnList: Bool { deleteTarget != nil || (isNamingProject && projectNaming?.place == .list) }
 
     // MARK: Vault
 

@@ -167,6 +167,11 @@ The bridge checks these limits before any network call. A breach returns
 `invalid_request`. Lengths count Unicode scalar values, the same unit the SDK
 validator uses.
 
+The server also limits the encrypted text: 1000 characters for a key or a name, 35000 for
+a value and 10000 for a note. That is 687, 26191 and 7439 bytes of UTF-8. The bridge does
+not check this. The server refuses it with 400, which is `invalid_request`, and nothing is
+written. The app checks it before it sends.
+
 | Field | Rule |
 | --- | --- |
 | whole request | 1 to 524288 bytes |

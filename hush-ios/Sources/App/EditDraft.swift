@@ -234,7 +234,7 @@ extension AppModel {
 
     /// Validates, then sends the edit once. Never retries.
     func saveEdit() async {
-        guard !isSaving, !isCheckingEdit, !isFormWaitingForProject, var draft = edit, draft.canSave,
+        guard !isSaving, !isCheckingEdit, !isFormWaitingForProject, !isNamingProject, var draft = edit, draft.canSave,
               case .unlocked(let catalog) = store.phase else { return }
         let change: SecretEdit
         do throws(NewSecret.Invalid) {

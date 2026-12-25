@@ -60,6 +60,13 @@ struct SecretLimitsTests {
         #expect(problem(note: String(repeating: "n", count: 7_001)) == .longNote)
         // One character on screen can be several scalars, and Bitwarden counts scalars.
         #expect(problem(key: String(repeating: "e\u{301}", count: 251)) == .longKey)
+        // The server takes 1000, 35000 and 10000 characters of encrypted text. That is 687, 26191 and 7439 bytes.
+        #expect(problem(key: String(repeating: "鍵", count: 229)) == nil)
+        #expect(problem(key: String(repeating: "鍵", count: 230)) == .longKey)
+        #expect(problem(value: String(repeating: "鍵", count: 8_730)) == nil)
+        #expect(problem(value: String(repeating: "鍵", count: 8_731)) == .longValue)
+        #expect(problem(note: String(repeating: "鍵", count: 2_479)) == nil)
+        #expect(problem(note: String(repeating: "鍵", count: 2_480)) == .longNote)
     }
 
     @Test func aBlankNoteIsNoNote() throws {

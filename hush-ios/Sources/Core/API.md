@@ -104,7 +104,7 @@ enum SessionPhase: Hashable, Sendable {
 - `create`: see below.
 - `update`: sends one `SecretEdit`. The bridge reads first and refuses when the revision differs. A change that lands between that read and the write is not seen. A nil value keeps the stored one. Returns `.saved` with the new detail and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Read the secret and compare.
 - `delete`: sends one delete for the ID, key, and project of a `SecretSummary`. Returns `.deleted` and removes the row, `.rejected`, or `.unconfirmed`. Refresh to settle an unconfirmed one.
-- `saveProject`: makes a project when `ProjectEdit.id` is nil, or renames that one. Sends once. Returns `.saved` with the project and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Refresh and look for the name.
+- `saveProject`: makes a project when `ProjectEdit.id` is nil, or renames that one. Sends once. Returns `.saved` with the project and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Refresh, then look for the new name under the ID of a rename. For a new project look for the name, which must not have been in the catalog before.
 - Requests go one at a time, in the order of the calls. Each answer is in the catalog before the next request leaves. A call that still waits when Hush locks is never sent.
 - `lock`: sets the phase at once (`.locked`, or `.disconnected` when nothing is saved) and drops the live session. Calls still in flight cannot unlock or repopulate the store. Reads drop late values and throw `.locked`. Call it when the scene goes to the background. A create in flight ends `.unconfirmed` with its metadata attempt.
 - `forget`: drops the session and deletes the saved credential without contacting the server. Ends in `.disconnected`. It keeps any pending create attempt.
@@ -154,6 +154,8 @@ Raw bridge, SDK, and Keychain errors never reach the views. A malformed bridge r
     func copy(_ value: String)   // localOnly: true, expirationDate: now + lifetime
     func copyPlain(_ text: String)   // a key or an ID: no expiry, and a lock leaves it
     func clearIfOwned()          // clears only if nothing else was copied since
+    var holdsOurs: Bool          // false as soon as anything else was copied
+    var changeCount: Int         // changes with every copy, also by iOS or another app
 }
 ```
 
@@ -179,7 +181,7 @@ Core sends one UTF-8 JSON object per `hush_session_call`:
 
 Replies: `{"ok":true,"data":…}` or `{"ok":false,"error":{"code":"…"}}`. Codes: `invalid_request`, `invalid_token`, `authentication`, `permission`, `network`, `locked`, `unknown_create`, `missing`, `conflict`, `read_only`, `unknown_write`, `internal`. This matches `Bridge/contract.md`. For a write, `invalid_request`, `authentication`, `permission`, `locked`, `network`, `missing`, `conflict` and `read_only` count as rejected: nothing was written. Every other failure of a write is unconfirmed.
 
-The bridge also rejects with `invalid_request` a key or a project name over 500 characters, a value over 25000, a note over 7000, or a note that is only whitespace. `NewSecret`, `SecretEdit` and the project question check the same limits before anything is sent.
+The bridge also rejects with `invalid_request` a key or a project name over 500 characters, a value over 25000, a note over 7000, or a note that is only whitespace. `NewSecret`, `SecretEdit` and the project question check the same limits before anything is sent, and the server's own limit on the encrypted text (see `TextLimit` and Bridge/contract.md).
 
 ## Build needs
 

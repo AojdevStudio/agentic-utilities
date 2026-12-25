@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Picks the screen for the current session phase.
 struct RootView: View {
@@ -17,6 +18,7 @@ struct RootView: View {
                 VaultView(model: model, catalog: catalog)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in model.clipboardChanged() }
         .onChange(of: model.store.phase.catalog == nil) { _, isClosed in
             // The store can lock on its own, for example on a poisoned session. Drop what it showed.
             if isClosed { model.clearVault() }

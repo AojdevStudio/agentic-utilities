@@ -44,7 +44,7 @@ struct PendingCreateSection: View {
                 if candidates.isEmpty {
                     Text("No new secret with this key and project after refresh.")
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.hushSecondary)
                         .accessibilityIdentifier("pending-no-candidates")
                 } else {
                     ForEach(candidates) { candidate in

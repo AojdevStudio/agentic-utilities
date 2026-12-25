@@ -18,7 +18,7 @@ struct ConnectView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HushWordmark()
                         Text(model.isReplacingToken ? "Replace the saved access token." : "Connect to Bitwarden Secrets Manager.")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.hushSecondary)
                     }
                     .listRowBackground(Color.clear)
                     // The section clips its rows to a rounded shape. The side insets keep the text clear of it.
@@ -51,7 +51,7 @@ struct ConnectView: View {
                         model.tokenDraft = first.trimmingCharacters(in: .whitespacesAndNewlines)
                     }
                     .buttonBorderShape(.capsule)
-                    .tint(.hushTint)
+                    .tint(.hushPasteTint)
                     .disabled(model.isConnecting)
                     .accessibilityIdentifier("token-paste")
                     Picker("Region", selection: $region) {
@@ -63,6 +63,7 @@ struct ConnectView: View {
                     .accessibilityIdentifier("region-picker")
                 } footer: {
                     Text("Not your password or a personal API key. Hush keeps the token in this device's Keychain behind Face ID or your passcode.")
+                        .foregroundStyle(Color.hushSecondary)
                 }
 
                 Section {
@@ -70,7 +71,7 @@ struct ConnectView: View {
                         Text(model.isConnecting ? "Connecting" : "Connect")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .hushFilledButton()
                     .disabled(!canConnect)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
@@ -104,7 +105,7 @@ struct ConnectView: View {
 
     private func step(_ number: Int, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(number).").foregroundStyle(.secondary).monospacedDigit()
+            Text("\(number).").foregroundStyle(Color.hushSecondary).monospacedDigit()
             Text(text)
         }
         .font(.callout)

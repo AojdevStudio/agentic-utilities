@@ -13,6 +13,21 @@ extension Color {
             : UIColor(red: 0x6D / 255, green: 0x28 / 255, blue: 0xD9 / 255, alpha: 1)
     })
 
+    /// Text on a button that is filled with the accent. White on cyan cannot be read.
+    static let hushOnTint = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
+
+    /// Fill of the Paste button. iOS writes on it in white in both modes, so dark mode needs a deeper cyan.
+    static let hushPasteTint = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark
+            ? UIColor(red: 0x0E / 255, green: 0x74 / 255, blue: 0x90 / 255, alpha: 1)
+            : UIColor(red: 0x6D / 255, green: 0x28 / 255, blue: 0xD9 / 255, alpha: 1)
+    })
+
+    /// Small and second-rank text. The gray of the system stays under 4.5:1 on white.
+    static let hushSecondary = Color(uiColor: UIColor {
+        $0.userInterfaceStyle == .dark ? UIColor(white: 0.70, alpha: 1) : UIColor(white: 0.36, alpha: 1)
+    })
+
     static let hushCyan = Color(red: 0x22 / 255, green: 0xD3 / 255, blue: 0xEE / 255)
     static let hushPurple = Color(red: 0x8B / 255, green: 0x5C / 255, blue: 0xF6 / 255)
 }
@@ -54,7 +69,20 @@ private struct PrivacyCovered: ViewModifier {
     }
 }
 
+private struct FilledButton: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .buttonStyle(.borderedProminent)
+            .foregroundStyle(isEnabled ? AnyShapeStyle(Color.hushOnTint) : AnyShapeStyle(Color.hushSecondary))
+    }
+}
+
 extension View {
+    /// The main action of a screen. Put `disabled` after it.
+    func hushFilledButton() -> some View { modifier(FilledButton()) }
+
     /// Covers this view while the scene is inactive or in the background.
     /// Apply to the root and to every sheet, because sheets sit above the root overlay.
     func privacyCovered() -> some View { modifier(PrivacyCovered()) }

@@ -19,8 +19,10 @@ import XCTest
     private func walk(_ arguments: [String]) throws {
         continueAfterFailure = false
         launch("fresh", arguments)
-        XCTAssertTrue(app.secureTextFields["token-field"].waitForExistence(timeout: patience))
+        XCTAssertTrue(app.staticTexts["Hush"].waitForExistence(timeout: patience))
         try audit("connect")
+        _ = reach(app.secureTextFields["token-field"])
+        try audit("connect-token")
 
         app.terminate()
         launch("longText", arguments)
@@ -85,7 +87,7 @@ import XCTest
 
     /// Scrolls until the element can be tapped. At the largest text most controls start below the fold.
     private func reach(_ target: XCUIElement, up: Bool = false) -> XCUIElement {
-        for _ in 0 ..< 12 where !(target.exists && target.isHittable) {
+        for _ in 0 ..< 20 where !(target.exists && target.isHittable) {
             if up { app.swipeDown() } else { app.swipeUp() }
         }
         XCTAssertTrue(target.exists && target.isHittable, "\(target) cannot be reached")

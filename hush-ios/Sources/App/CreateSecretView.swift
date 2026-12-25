@@ -65,7 +65,7 @@ struct CreateSecretView: View {
                         FailureMessage(failure: failure, context: .add)
                         Text("Your draft is kept. Nothing was saved.")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.hushSecondary)
                     }
                 }
             }
@@ -106,7 +106,7 @@ struct CreateSecretView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("This project has \(same.count == 1 ? "a secret" : "\(same.count) secrets") with this key. Saving adds one more.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.hushSecondary)
                     .accessibilityIdentifier("draft-same-key")
                 if same.count == 1 {
                     Button("Edit that one instead") { Task { await model.editInstead(first) } }

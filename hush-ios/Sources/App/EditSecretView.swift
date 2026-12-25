@@ -62,9 +62,9 @@ struct EditSecretView: View {
                     valueRows
                 } footer: {
                     if isReplacingValue {
-                        Text("Saving replaces the value. The old value cannot be brought back.")
+                        Text("Saving replaces the value. The old value cannot be brought back.").foregroundStyle(Color.hushSecondary)
                     } else {
-                        Text("The value stays as it is.")
+                        Text("The value stays as it is.").foregroundStyle(Color.hushSecondary)
                     }
                 }
             }
@@ -123,13 +123,13 @@ struct EditSecretView: View {
             FailureMessage(failure: failure, context: .vault)
             Text("Your changes are still here. Hush has to read the secret before you can save them.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.hushSecondary)
             Button("Try again") { Task { await model.readHeldEdit() } }
                 .accessibilityIdentifier("edit-read-again")
         } else {
             HStack(spacing: 10) {
                 ProgressView()
-                Text("Getting the newest version").foregroundStyle(.secondary)
+                Text("Getting the newest version").foregroundStyle(Color.hushSecondary)
             }
             .accessibilityElement(children: .combine)
         }
@@ -144,7 +144,7 @@ struct EditSecretView: View {
                 ? "Your changes are still here, so you can copy them."
                 : "Your changes are still here. Nothing was saved.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.hushSecondary)
         case .newerVersion:
             note(
                 "This secret changed in Bitwarden while you were editing. Nothing was saved.",
@@ -171,7 +171,7 @@ struct EditSecretView: View {
             Label(title, systemImage: "exclamationmark.circle")
             Text(detail)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.hushSecondary)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("edit-notice")

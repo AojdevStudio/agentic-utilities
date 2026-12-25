@@ -13,6 +13,18 @@ struct SecretDetailView: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .task(id: id) { await model.loadDetail(id) }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Edit") { model.beginEdit(id) }
+                        .disabled(!isLoaded)
+                        .keyboardShortcut("e", modifiers: .command)
+                        .accessibilityIdentifier("edit-button")
+                }
+            }
+    }
+
+    private var isLoaded: Bool {
+        if case .loaded(let detail) = model.detail { detail.id == id } else { false }
     }
 
     private var title: String {
@@ -92,6 +104,12 @@ private struct DetailFields: View {
                             .accessibilityIdentifier("detail-note")
                     }
                 }
+            }
+
+            Section {
+                Button(model.isDeleting ? "Deleting" : "Delete secret", role: .destructive) { model.askToDelete(detail.id) }
+                    .disabled(model.isDeleting)
+                    .accessibilityIdentifier("delete-button")
             }
         }
     }

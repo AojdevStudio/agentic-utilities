@@ -163,6 +163,11 @@ private final class FakeConnection: SecretConnection {
 
     func send(_ request: BridgeRequest) async throws -> Data {
         if closed.withLock({ $0 }) { throw VaultFailure.locked }
+        // A real reply takes time, and the form is on screen meanwhile. Instant replies once hid a freeze.
+        switch request {
+        case .create, .update, .delete: try? await Task.sleep(for: .milliseconds(300))
+        case .login, .catalog, .read: break
+        }
         return switch request {
         case .login: reply(ok: ["organizationID": server.organizationID.uuidString])
         case .catalog: server.catalog()

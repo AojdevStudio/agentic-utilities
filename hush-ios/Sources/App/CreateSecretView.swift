@@ -9,11 +9,15 @@ struct CreateSecretView: View {
 
     private enum Field { case key, value, note }
 
+    private func field<Value>(_ path: WritableKeyPath<Draft, Value>) -> Binding<Value> {
+        Binding(get: { model.draft[keyPath: path] }, set: { model.changeDraft(path, to: $0) })
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Project", selection: $model.draft.projectID) {
+                    Picker("Project", selection: field(\.projectID)) {
                         Text("Choose").tag(ProjectID?.none)
                         ForEach(catalog.projects) { project in
                             Text(project.name).tag(Optional(project.id))
@@ -22,7 +26,7 @@ struct CreateSecretView: View {
                     .accessibilityIdentifier("draft-project")
                     fieldError(for: [.missingProject, .unknownProject])
 
-                    TextField("Key", text: $model.draft.key)
+                    TextField("Key", text: field(\.key))
                         .font(.body.monospaced())
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -32,7 +36,7 @@ struct CreateSecretView: View {
                         .accessibilityIdentifier("draft-key")
                     fieldError(for: [.emptyKey])
 
-                    SecureField("Value", text: $model.draft.value)
+                    SecureField("Value", text: field(\.value))
                         .font(.body.monospaced())
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -43,14 +47,14 @@ struct CreateSecretView: View {
                         .accessibilityIdentifier("draft-value")
                     fieldError(for: [.emptyValue])
 
-                    TextField("Note (optional)", text: $model.draft.note, axis: .vertical)
+                    TextField("Note (optional)", text: field(\.note), axis: .vertical)
                         .lineLimit(2...6)
                         .autocorrectionDisabled()
                         .focused($focus, equals: .note)
                         .privacySensitive()
                         .accessibilityIdentifier("draft-note")
                 }
-                .disabled(model.isSaving)
+                .frozen(model.isSaving, focus: $focus)
 
                 if let failure = model.draft.failure {
                     Section {

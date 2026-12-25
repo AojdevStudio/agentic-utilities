@@ -33,11 +33,13 @@ print(max(candidates)[1])
   xcodebuild build-for-testing "${settings[@]}"
   xcrun simctl bootstatus "$destination" -b >/dev/null
   cores=$(sysctl -n hw.ncpu)
-  for _ in {1..30}; do
+  # The first start needs about 600 seconds of computing time on a fast Mac, so 3 slow cores can need 10 minutes.
+  for _ in {1..72}; do
     load=$(LC_ALL=C sysctl -n vm.loadavg | awk '{print $2}')
-    if awk -v load="$load" -v cores="$cores" 'BEGIN { exit !(load < cores) }'; then break; fi
+    if awk -v now="$load" -v cores="$cores" 'BEGIN { exit !(now < cores) }'; then break; fi
     sleep 10
   done
-  echo "test.sh: load $load on $cores cores, testing on $family"
+  echo "test.sh: load $load on $cores cores, testing on $family. Busiest now:"
+  ps -Ao pcpu,comm -r | sed -n '2,6p'
   xcodebuild test-without-building "${settings[@]}" -resultBundlePath "$result"
 done

@@ -356,6 +356,11 @@ import XCTest
         XCTAssertTrue(value.waitForExistence(timeout: patience))
 
         app.buttons["draft-value-generate"].tap()
+        let replace = app.buttons["generate-confirm"].firstMatch
+        XCTAssertTrue(replace.waitForExistence(timeout: patience), "typed text went without a question")
+        XCTAssertEqual(value.value as? String, "line-one\nline-two")
+        replace.tap()
+        XCTAssertTrue(app.steppers["draft-value-length"].waitForExistence(timeout: patience))
         let made = value.value as? String ?? ""
         XCTAssertEqual(made.count, 32)
         app.buttons["draft-value-generate"].tap()
@@ -364,6 +369,9 @@ import XCTest
         type("x", into: value)
         XCTAssertFalse(app.steppers["draft-value-length"].exists, "a tap on Length would overwrite typed text")
         app.buttons["draft-value-generate"].tap()
+        XCTAssertTrue(replace.waitForExistence(timeout: patience))
+        replace.tap()
+        XCTAssertTrue(app.steppers["draft-value-length"].waitForExistence(timeout: patience))
         attachScreenshot("generated-value")
 
         app.buttons["draft-cancel"].tap()
@@ -612,6 +620,56 @@ import XCTest
         element("pending-acknowledge").tap()
         XCTAssertTrue(element("pending-summary").waitForNonExistence(timeout: patience))
         XCTAssertTrue(app.buttons["add-button"].isEnabled)
+    }
+
+    /// Replace the token from Settings. The field and Connect are in sight, and Cancel brings the old vault back.
+    func testReplacingTheTokenFromSettings() {
+        launch("saved")
+        unlock()
+        app.buttons["settings-button"].tap()
+        let replace = element("settings-replace-token")
+        XCTAssertTrue(replace.waitForExistence(timeout: patience))
+        replace.tap()
+        XCTAssertTrue(app.navigationBars["Replace access token"].waitForExistence(timeout: patience))
+        for part in [app.secureTextFields["token-field"], element("token-paste"), element("region-picker"), app.buttons["connect-button"]] {
+            XCTAssertTrue(part.isHittable, "\(part) is out of sight")
+        }
+        attachScreenshot("replace-token")
+        app.navigationBars.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["unlock-button"].waitForExistence(timeout: patience))
+        app.buttons["unlock-button"].tap()
+        unlock()
+    }
+
+    /// A search inside one project says so when it finds nothing there, and leads to the others.
+    func testSearchLeavesTheProject() {
+        launch("saved")
+        unlock()
+        let filter = app.buttons["project-filter"]
+        if filter.exists {
+            filter.tap()
+            app.buttons["Example Alpha"].firstMatch.tap()
+        } else {
+            if !element("sidebar-project").exists { app.navigationBars.buttons.firstMatch.tap() }
+            let project = app.descendants(matching: .any).matching(identifier: "sidebar-project")
+                .matching(NSPredicate(format: "label CONTAINS 'Example Alpha'")).firstMatch
+            XCTAssertTrue(project.waitForExistence(timeout: patience))
+            project.tap()
+            attachScreenshot("sidebar-chosen")
+            // The list below has a button of that name too. The last one is on top.
+            let hide = app.buttons.matching(NSPredicate(format: "label == 'Hide Sidebar'"))
+            if hide.count > 0 { hide.element(boundBy: hide.count - 1).tap() }
+            // A tap while the sidebar slides away is lost.
+            XCTAssertTrue(app.buttons["Show Sidebar"].firstMatch.waitForExistence(timeout: patience))
+        }
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: patience))
+        type("sample_url", into: search)
+        XCTAssertTrue(app.staticTexts["Nothing in Example Alpha"].waitForExistence(timeout: patience))
+        attachScreenshot("search-one-project")
+        element("search-all-projects").tap()
+        XCTAssertTrue(rows().firstMatch.waitForExistence(timeout: patience))
+        XCTAssertEqual(rows().count, 1)
     }
 
     /// Settings shows the live vault region even when the connect default differs.

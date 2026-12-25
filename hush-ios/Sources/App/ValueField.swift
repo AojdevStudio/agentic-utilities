@@ -20,6 +20,7 @@ struct ValueField<Field: Hashable>: View {
     /// Counts pastes. SwiftUI skips an update when the new text equals the old one by `==`, although its
     /// bytes can differ.
     @State private var pastes = 0
+    @State private var isAskingToGenerate = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -79,10 +80,18 @@ struct ValueField<Field: Hashable>: View {
         .tint(.hushFill)
         .disabled(isFrozen)
         .accessibilityIdentifier("\(identifier)-paste")
-        Button("Generate") { generate(recipe ?? ValueRecipe()) }
-            .hushQuietButton()
-            .disabled(isFrozen)
-            .accessibilityIdentifier("\(identifier)-generate")
+        Button("Generate") {
+            // Typed or pasted text cannot be brought back.
+            if recipe == nil, !text.isEmpty { isAskingToGenerate = true } else { generate(recipe ?? ValueRecipe()) }
+        }
+        .hushQuietButton()
+        .disabled(isFrozen)
+        .accessibilityIdentifier("\(identifier)-generate")
+        .confirmationDialog("Replace what is in the box?", isPresented: $isAskingToGenerate, titleVisibility: .visible) {
+            Button("Replace it", role: .destructive) { generate(ValueRecipe()) }
+                .accessibilityIdentifier("generate-confirm")
+            Button("Keep it", role: .cancel) {}
+        }
         Button(isHidden ? "Show" : "Hide") { isHidden.toggle() }
             .hushQuietButton()
             .disabled(text.isEmpty && !isHidden)

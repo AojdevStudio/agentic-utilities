@@ -91,16 +91,17 @@ nonisolated struct Catalog: Hashable, Sendable {
 
     func project(_ id: ProjectID) -> Project? { projectsByID[id] }
 
-    /// Rows whose key or project name contains `query`, ignoring case and diacritics,
-    /// limited to `project` when one is given.
+    /// Rows where every word of `query` is in the key or a project name, ignoring case and diacritics,
+    /// or starts the ID. Limited to `project` when one is given.
     func matching(query: String, project: ProjectID?) -> [SecretSummary] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
         return secrets.filter { secret in
             if let project, !secret.projectIDs.contains(project) { return false }
-            if needle.isEmpty { return true }
-            if Self.contains(secret.key, needle) { return true }
-            return secret.projectIDs.contains { id in
-                projectsByID[id].map { Self.contains($0.name, needle) } ?? false
+            return words.allSatisfy { word in
+                Self.contains(secret.key, word)
+                    || secret.projectIDs.contains { projectsByID[$0].map { Self.contains($0.name, word) } ?? false }
+                    // Shorter words would find IDs by chance.
+                    || word.count >= 4 && secret.id.rawValue.uuidString.hasPrefix(word.uppercased())
             }
         }
     }

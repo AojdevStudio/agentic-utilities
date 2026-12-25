@@ -117,6 +117,13 @@ struct EditDraft: Equatable {
         !Self.same(key, originalKey) || !Self.same(note, originalNote) || projectID != originalProjectID || newValue != nil
     }
 
+    /// Other secrets with this key in the chosen project, once the person changed one of the two.
+    func sameSecrets(in catalog: Catalog) -> [SecretSummary] {
+        guard let projectID, !Self.same(key, originalKey) || projectID != originalProjectID else { return [] }
+        let typed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        return catalog.secrets.filter { $0.id != id && $0.key == typed && $0.projectIDs.contains(projectID) }
+    }
+
     /// What the last save complained about, until the person fixes that field.
     func openProblem(in catalog: Catalog) -> NewSecret.Invalid? {
         // The project it already had, or none, is always a valid one to keep.

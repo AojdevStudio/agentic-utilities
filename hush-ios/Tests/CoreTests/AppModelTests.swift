@@ -268,6 +268,22 @@ import UIKit
         #expect(model.selection == nil)
     }
 
+    /// Settings leads there too. The vault closes first, and Cancel ends on the lock screen with the old token.
+    @Test func replacingTheTokenFromSettingsLocksFirst() async throws {
+        let (model, _) = try await modelWhileAdding()
+        model.sheet = .settings
+        model.replaceToken()
+        #expect(model.store.phase == .locked)
+        #expect(model.route == .connect)
+        #expect(model.sheet == nil)
+        await model.unlockByItself()
+        #expect(model.route == .connect, "Face ID must not come up over the new token")
+        model.cancelReplacingToken()
+        #expect(model.route == .locked)
+        await model.unlock()
+        #expect(model.store.phase.catalog != nil)
+    }
+
     /// The old token stays when a new one does not work, so the work that waits for it stays too.
     @Test func aReplacementThatFailsKeepsTheUnfinishedAdd() async throws {
         let isRejecting = OSAllocatedUnfairLock(initialState: false)

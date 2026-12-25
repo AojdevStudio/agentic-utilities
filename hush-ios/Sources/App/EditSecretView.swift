@@ -47,6 +47,12 @@ struct EditSecretView: View {
                         .focused($focus, equals: .key)
                         .accessibilityIdentifier("edit-key")
                     fieldError(for: [.emptyKey, .longKey])
+                    if !draft.sameSecrets(in: catalog).isEmpty {
+                        Text("Another secret in this project has this key too.")
+                            .font(.footnote)
+                            .foregroundStyle(Color.hushSecondary)
+                            .accessibilityIdentifier("edit-same-key")
+                    }
 
                     TextField("Note (optional)", text: field(\.note), axis: .vertical)
                         .lineLimit(2...6)

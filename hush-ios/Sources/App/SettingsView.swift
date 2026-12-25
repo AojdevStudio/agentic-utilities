@@ -6,6 +6,7 @@ struct SettingsView: View {
     @AppStorage(AppearanceKey.darkMode) private var darkMode = false
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingForget = false
+    @State private var hasCopiedID = false
 
     private static let version: String = {
         let info = Bundle.main.infoDictionary ?? [:]
@@ -22,14 +23,14 @@ struct SettingsView: View {
                             .accessibilityIdentifier("settings-region")
                     }
                     if let organization = model.store.vaultIdentity?.organizationID {
-                        LabeledContent("Organization") {
+                        LabeledContent(hasCopiedID ? "Copied" : "Organization") {
                             Text(organization.uuidString.lowercased())
                                 .font(.footnote.monospaced())
                                 .foregroundStyle(Color.hushSecondary)
                                 .accessibilityIdentifier("settings-organization")
                         }
                         .contextMenu {
-                            Button { model.copyPlain(organization.uuidString.lowercased()) } label: {
+                            Button { model.copyPlain(organization.uuidString.lowercased()); hasCopiedID = true } label: {
                                 Label("Copy ID", systemImage: "doc.on.doc")
                             }
                         }
@@ -54,6 +55,8 @@ struct SettingsView: View {
                 Section {
                     Button("Lock now") { model.lock() }
                         .accessibilityIdentifier("settings-lock")
+                    Button("Replace access token") { model.replaceToken() }
+                        .accessibilityIdentifier("settings-replace-token")
                     Button("Forget saved token", role: .destructive) { confirmingForget = true }
                         .foregroundStyle(Color.hushDanger)
                         .accessibilityIdentifier("settings-forget")
@@ -66,6 +69,11 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
+            }
+            .task(id: hasCopiedID) {
+                guard hasCopiedID else { return }
+                try? await Task.sleep(for: .seconds(2))
+                hasCopiedID = false
             }
             .confirmationDialog("Forget the saved token?", isPresented: $confirmingForget, titleVisibility: .visible) {
                 Button("Forget", role: .destructive) { Task { await model.forget() } }

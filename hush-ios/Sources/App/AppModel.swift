@@ -281,6 +281,12 @@ extension SessionPhase {
         isReplacingToken = true
     }
 
+    /// From Settings. The vault of the old token closes first, as with the Lock button.
+    func replaceToken() {
+        lock()
+        beginReplacingToken()
+    }
+
     func cancelReplacingToken() {
         tokenDraft = ""
         connectFailure = nil

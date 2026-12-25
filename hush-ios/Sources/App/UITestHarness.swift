@@ -24,7 +24,7 @@ enum UITestHarness {
         case readOnly
         /// Like `saved`, but someone else changes the note just before the first save of an edit.
         case changedElsewhere
-        /// Like `saved`, but a delete takes 15 seconds and its reply is lost.
+        /// Like `saved`, but a delete takes 40 seconds and its reply is lost.
         case lateDelete
 
         /// Which device prompt the user cancels, counted from 1.
@@ -183,7 +183,7 @@ private final class FakeConnection: SecretConnection {
         if closed.withLock({ $0 }) { throw VaultFailure.locked }
         // A real reply takes time, and the form is on screen meanwhile. Instant replies once hid a freeze.
         switch request {
-        case .delete where server.isDeleteLate: try? await Task.sleep(for: .seconds(15))
+        case .delete where server.isDeleteLate: try? await Task.sleep(for: .seconds(40))
         case .create, .update, .delete, .project: try? await Task.sleep(for: .milliseconds(300))
         case .login, .catalog, .read: break
         }

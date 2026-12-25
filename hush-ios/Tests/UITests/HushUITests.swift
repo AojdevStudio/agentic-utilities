@@ -547,7 +547,8 @@ import XCTest
         let taken = app.alerts["Example Alpha was not saved"]
         XCTAssertTrue(taken.waitForExistence(timeout: patience))
         let late = app.alerts.matching(NSPredicate(format: "label CONTAINS 'could not confirm'")).firstMatch
-        XCTAssertFalse(late.waitForExistence(timeout: 14), "it pushed the alert before it away")
+        // The fake vault answers 40 seconds after the delete. A slow machine needs 20 of them to get here.
+        XCTAssertFalse(late.waitForExistence(timeout: 40), "it pushed the alert before it away")
         XCTAssertTrue(taken.exists)
         taken.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(late.waitForExistence(timeout: patience), "the answer to the delete was lost")

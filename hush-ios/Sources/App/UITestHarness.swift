@@ -41,6 +41,8 @@ enum UITestHarness {
 
     @MainActor static func store(environment: [String: String] = ProcessInfo.processInfo.environment) -> VaultStore? {
         guard let raw = environment["HUSH_UI_TEST_SCENARIO"], let scenario = Scenario(rawValue: raw) else { return nil }
+        // A test that failed in dark mode must not leave it on for the next one. A launch argument still counts.
+        UserDefaults.standard.removeObject(forKey: AppearanceKey.darkMode)
         let server = FakeServer(scenario: scenario)
         return VaultStore(
             credentials: FakeCredentials(saved: scenario != .fresh, cancelledLoad: scenario.cancelledLoad),

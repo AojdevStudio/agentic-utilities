@@ -624,7 +624,7 @@ import UIKit
     }
 
     /// Hush locks while a write waits behind a slow refresh. It never left, so nothing may be called unknown.
-    @Test(arguments: ["delete", "project", "edit"])
+    @Test(arguments: ["delete", "project", "project in add", "project in edit", "edit"])
     func aWriteThatNeverLeftIsNotCalledUnknown(kind: String) async {
         let (asked, gate) = (Gate(), Gate())
         let lists = OSAllocatedUnfairLock(initialState: 0)
@@ -652,12 +652,16 @@ import UIKit
             model.beginEdit(Fixture.stripe.id)
             model.changeEdit(\.note, to: "mine")
         }
+        if kind == "project in add" { await open(.add, in: model) }
+        if kind == "project in edit" { await open(.edit, in: model) }
         let refresh = Task { await model.refresh() }
         await asked.wait()
         let write = Task {
             switch kind {
             case "delete": await model.delete(Fixture.stripe)
             case "project": await save("Shop", in: model)
+            case "project in add": await save("Shop", place: .add, in: model)
+            case "project in edit": await save("Shop", place: .edit, in: model)
             default: await model.saveEdit()
             }
         }
@@ -677,6 +681,16 @@ import UIKit
             #expect(model.edit?.note == "mine")
             #expect(model.edit?.notice == nil)
             #expect(model.edit?.canSave == true)
+        }
+        // The form asked for a project that never left, so it has the one from before.
+        if kind == "project in add" {
+            #expect(model.sheet == .create)
+            #expect(model.draft.projectID == Fixture.cafe.id)
+        }
+        if kind == "project in edit" {
+            #expect(model.sheet == .edit)
+            #expect(model.edit?.projectID == Fixture.stripeDetail.projectID)
+            #expect(model.edit?.isChanged == false)
         }
     }
 }

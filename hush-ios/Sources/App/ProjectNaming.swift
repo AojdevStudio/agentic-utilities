@@ -97,13 +97,18 @@ extension AppModel {
         guard !isTaken else { return showProjectProblem(.sameName, of: sent) }
         let started = epoch
         // Nothing is chosen until the answer is clear. A lost one must not leave the secret in the project before.
-        let before = projectOfForm(naming.place)
+        let (before, patch) = (projectOfForm(naming.place), edit?.patch)
         setProject(nil, in: sent)
         sentProject = sent
         let outcome = await store.saveProject(ProjectEdit(id: naming.id, name: naming.name))
         guard started == epoch else {
             // Hush locked while this waited for its turn. Nothing left, so nothing is unknown.
-            if case .rejected = outcome, unfinished?.project?.name == naming.name, unfinished?.project?.id == naming.id { unfinished?.project = nil }
+            guard case .rejected = outcome, let waiting = unfinished?.project,
+                  waiting.name == naming.name, waiting.id == naming.id else { return }
+            unfinished?.project = nil
+            // The form that asked comes back with the project it had.
+            if naming.id == nil, waiting.place == .add { unfinished?.draft?.projectID = before }
+            if naming.id == nil, waiting.place == .edit, let patch { unfinished?.edit?.patch.projectID = patch.projectID }
             return
         }
         sentProject = nil

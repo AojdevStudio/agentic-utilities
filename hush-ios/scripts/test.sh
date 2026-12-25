@@ -31,10 +31,10 @@ print(max(candidates)[1])
   # and the first screen tests fail. So it starts before the build, and the tests wait for a quiet machine.
   xcrun simctl boot "$destination" 2>/dev/null || true
   xcodebuild build-for-testing "${settings[@]}"
-  xcrun simctl bootstatus "$destination" >/dev/null
+  xcrun simctl bootstatus "$destination" -b >/dev/null
   cores=$(sysctl -n hw.ncpu)
   for _ in {1..30}; do
-    load=$(sysctl -n vm.loadavg | awk '{print $2}')
+    load=$(LC_ALL=C sysctl -n vm.loadavg | awk '{print $2}')
     if awk -v load="$load" -v cores="$cores" 'BEGIN { exit !(load < cores) }'; then break; fi
     sleep 10
   done

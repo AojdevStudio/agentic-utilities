@@ -112,6 +112,23 @@ nonisolated final class FakeABI: Sendable {
         #expect(fake.events == ["open", "call", "free", "drop"])
     }
 
+    /// A delete waits behind a slow refresh when Hush locks. It must not run afterwards.
+    @Test func aCallThatStillWaitsWhenTheConnectionClosesNeverStarts() async throws {
+        let fake = FakeABI(blocking: true)
+        let connection = SDKConnection(region: .us, abi: fake.abi)
+        let running = Task { try await connection.send(.catalog) }
+        _ = await fake.callStarted.next()
+        let waiting = Task { try await connection.send(.delete(Fixture.stripe)) }
+        // The second call has to be in the queue before the close.
+        try await Task.sleep(for: .milliseconds(50))
+        connection.close()
+
+        fake.finishCall()
+        _ = try await running.value
+        await #expect(throws: VaultFailure.locked) { try await waiting.value }
+        #expect(fake.events == ["open", "call", "free", "drop"], "the delete reached the bridge")
+    }
+
     @Test func cancelledCallerResumesOnceAndTheBufferIsFreedOnce() async throws {
         let fake = FakeABI(blocking: true)
         let connection = SDKConnection(region: .us, abi: fake.abi)

@@ -114,6 +114,7 @@ private final class FakeServer: Sendable {
     }
 
     func create(_ draft: NewSecret) -> Data {
+        guard !isReadOnly else { return reply(error: "permission") }
         let row = Row(key: draft.key, value: draft.value, note: draft.note ?? "", projectID: draft.projectID.rawValue)
         state.withLock { $0.rows.append(row) }
         return losesCreateReply ? reply(error: "unknown_create") : detail(row)
@@ -141,6 +142,8 @@ private final class FakeServer: Sendable {
     func delete(_ secret: SecretSummary) -> Data {
         state.withLock { state in
             guard let index = state.rows.firstIndex(where: { $0.id == secret.id.rawValue }) else { return reply(error: "missing") }
+            guard state.rows[index].key.utf8.elementsEqual(secret.key.utf8),
+                  state.rows[index].projectID == secret.projectIDs.first?.rawValue else { return reply(error: "conflict") }
             guard !isReadOnly else { return reply(error: "read_only") }
             state.rows.remove(at: index)
             return losesWriteReply ? reply(error: "unknown_write") : reply(ok: ["id": secret.id.rawValue.uuidString])

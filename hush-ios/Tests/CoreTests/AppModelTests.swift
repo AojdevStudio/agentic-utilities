@@ -429,11 +429,14 @@ import UIKit
             if case .read(let id) = request { id == Fixture.stripe.id } else { false }
         }
         model.selection = later.id
-        await model.loadDetail(later.id)
-        #expect(model.detail == .loaded(later))
+        let newer = Task { await model.loadDetail(later.id) }
+        for _ in 0 ..< 20 { await Task.yield() }
+        #expect(model.detail == .loading(later.id))
 
         await gate.open()
         await earlier.value
+        #expect(model.detail != .loaded(Fixture.stripeDetail))
+        await newer.value
         #expect(model.selection == later.id)
         #expect(model.detail == .loaded(later))
     }

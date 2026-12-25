@@ -102,9 +102,10 @@ enum SessionPhase: Hashable, Sendable {
 - `refresh`: reloads the catalog. Needs `.unlocked`.
 - `read`: fetches one secret with its value. No value is cached. The catalog row takes the key and project of the read. Throws `.missing` when the secret is gone or out of reach.
 - `create`: see below.
-- `update`: sends one `SecretEdit`. The bridge refuses a stale revision, so a newer version is never overwritten. A nil value keeps the stored one. Returns `.saved` with the new detail and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Read the secret and compare.
+- `update`: sends one `SecretEdit`. The bridge reads first and refuses when the revision differs. A change that lands between that read and the write is not seen. A nil value keeps the stored one. Returns `.saved` with the new detail and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Read the secret and compare.
 - `delete`: sends one delete for the ID, key, and project of a `SecretSummary`. Returns `.deleted` and removes the row, `.rejected`, or `.unconfirmed`. Refresh to settle an unconfirmed one.
 - `saveProject`: makes a project when `ProjectEdit.id` is nil, or renames that one. Sends once. Returns `.saved` with the project and updates the catalog, `.rejected` when nothing was written, or `.unconfirmed`. Never call it again on `.unconfirmed`. Refresh and look for the name.
+- Requests go one at a time, in the order of the calls. Each answer is in the catalog before the next request leaves. A call that still waits when Hush locks is never sent.
 - `lock`: sets the phase at once (`.locked`, or `.disconnected` when nothing is saved) and drops the live session. Calls still in flight cannot unlock or repopulate the store. Reads drop late values and throw `.locked`. Call it when the scene goes to the background. A create in flight ends `.unconfirmed` with its metadata attempt.
 - `forget`: drops the session and deletes the saved credential without contacting the server. Ends in `.disconnected`. It keeps any pending create attempt.
 
@@ -186,3 +187,5 @@ The bridge also rejects with `invalid_request` a key or a project name over 500 
 - Link frameworks: Security, LocalAuthentication, UIKit, Observation.
 - iOS 17 or later (`OSAllocatedUnfairLock`, `@Observable`).
 - Works with Swift 6 strict concurrency, with default actor isolation set to either `nonisolated` or `MainActor`.
+
+After a lock, a list that still shows a secret does not prove that an earlier delete failed. The delete can still be on its way.

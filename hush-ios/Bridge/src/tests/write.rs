@@ -262,3 +262,23 @@ fn a_blank_or_long_project_name_is_never_sent() {
     }
     assert!(api(&cloud).is_empty());
 }
+
+/// The value of the read goes back with an edit that keeps it.
+#[test]
+fn a_read_about_another_secret_stops_the_write() {
+    let cloud = unlocked(Duration::from_secs(5));
+    let mut other = secret_body();
+    other["id"] = json!("00000000-0000-4000-8000-000000000001");
+    cloud.mount(
+        "GET",
+        &secret_route(),
+        ResponseTemplate::new(200).set_body_json(other),
+    );
+    for request in [update_request(), delete_request()] {
+        assert_eq!(code(&cloud.call(request)), Some("internal"));
+    }
+    assert!(
+        api(&cloud).iter().all(|call| call.starts_with("GET")),
+        "a write was sent"
+    );
+}

@@ -18,6 +18,9 @@ import Observation
     @ObservationIgnored private let makeConnection: ConnectionFactory
     @ObservationIgnored private var connection: (any SecretConnection)?
     @ObservationIgnored private var generation: UInt64 = 0
+    /// One request at a time, each with its answer in the list before the next one leaves. So an older
+    /// answer never covers a newer one. Every session has its own, so a new one never waits for an old one.
+    @ObservationIgnored private var turns = Turns()
     @ObservationIgnored private var hasSavedCredential = false
 
     init(credentials: any CredentialStore, deviceAuthenticator: any DeviceAuthenticator, makeConnection: @escaping ConnectionFactory) {
@@ -43,6 +46,7 @@ import Observation
             // The prompt comes first. A typed token can wait on the connect screen while the app is away,
             // and someone else holding the phone must not sign in with it.
             let approval = try await deviceAuthenticator.authenticate()
+            defer { approval.context.invalidate() }
             try ensureCurrent(started)
             let catalog = try await signIn(token: token, region: region, on: connection, started: started)
             try await credentials.save(Credential(token: token, region: region), approval: approval)
@@ -84,16 +88,19 @@ import Observation
     }
 
     func refresh() async throws(VaultFailure) {
-        let (connection, started) = try activeSession()
+        // Before the wait: a refresh that began while a create ran does not count as looking at its result.
         let reviewable = pendingCreateSettled && pendingCreate?.vaultIdentity == vaultIdentity
             ? pendingCreate?.id : nil
+        let (connection, started, turns) = try await nextTurn()
+        defer { turns.end() }
         let data: BridgeWire.CatalogData = try await call(.catalog, on: connection, started: started)
         phase = .unlocked(data.catalog)
         if let reviewable, pendingCreate?.id == reviewable { canAcknowledgePendingCreate = true }
     }
 
     func read(_ id: SecretID) async throws(VaultFailure) -> SecretDetail {
-        let (connection, started) = try activeSession()
+        let (connection, started, turns) = try await nextTurn()
+        defer { turns.end() }
         let data: BridgeWire.DetailData
         do {
             data = try await call(.read(id), on: connection, started: started)
@@ -103,8 +110,11 @@ import Observation
         }
         guard data.id == id else { throw failure(for: BridgeError.malformed) }
         // A read is newer than the list. Without this, the list keeps an old name or project.
-        if case .unlocked(let current) = phase, let row = current.secret(id), row != data.detail.summary {
-            phase = .unlocked(current.adding(data.detail.summary))
+        // `==` calls two spellings of one accented letter equal, and a delete compares the bytes of the key.
+        let row = data.detail.summary
+        if let current = phase.catalog, let old = current.secret(id),
+           old != row || !old.key.utf8.elementsEqual(row.key.utf8) {
+            phase = .unlocked(current.adding(row))
         }
         return data.detail
     }
@@ -126,12 +136,16 @@ import Observation
         canAcknowledgePendingCreate = false
         defer { if pendingCreate?.id == attempt.id { pendingCreateSettled = true } }
 
+        let turns = turns
+        await turns.take()
+        defer { turns.end() }
+        guard started == generation else { return .unconfirmed(attempt) }
         do {
             let reply = try await connection.send(.create(draft))
             guard started == generation else { return .unconfirmed(attempt) }
             let detail = try BridgeWire.decode(BridgeWire.DetailData.self, from: reply).detail
             pendingCreate = nil
-            if case .unlocked(let current) = phase { phase = .unlocked(current.adding(detail.summary)) }
+            changeList { $0.adding(detail.summary) }
             return .created(detail)
         } catch {
             guard started == generation else { return .unconfirmed(attempt) }
@@ -144,15 +158,17 @@ import Observation
         }
     }
 
-    /// Sends one edit. The bridge checks the revision first, so a newer version is never overwritten.
+    /// Sends one edit. The bridge reads first and refuses when the revision differs. A change that lands
+    /// between that read and the write is not seen, because Bitwarden has no conditional write.
     func update(_ edit: SecretEdit) async -> EditOutcome {
-        guard let (connection, started) = try? activeSession() else { return .rejected(.locked) }
+        guard let (connection, started, turns) = try? await nextTurn() else { return .rejected(.locked) }
+        defer { turns.end() }
         do {
             let reply = try await connection.send(.update(edit))
             guard started == generation else { return .unconfirmed }
             let detail = try BridgeWire.decode(BridgeWire.DetailData.self, from: reply).detail
             guard detail.id == edit.id else { throw BridgeError.malformed }
-            if case .unlocked(let current) = phase { phase = .unlocked(current.adding(detail.summary)) }
+            changeList { $0.adding(detail.summary) }
             return .saved(detail)
         } catch {
             guard started == generation else { return .unconfirmed }
@@ -163,13 +179,14 @@ import Observation
 
     /// Sends one delete. It goes ahead only while the secret still has the key and project of `secret`.
     func delete(_ secret: SecretSummary) async -> DeleteOutcome {
-        guard let (connection, started) = try? activeSession() else { return .rejected(.locked) }
+        guard let (connection, started, turns) = try? await nextTurn() else { return .rejected(.locked) }
+        defer { turns.end() }
         do {
             let reply = try await connection.send(.delete(secret))
             guard started == generation else { return .unconfirmed }
             let deleted = try BridgeWire.decode(BridgeWire.DeletedData.self, from: reply)
             guard deleted.id == secret.id else { throw BridgeError.malformed }
-            if case .unlocked(let current) = phase { phase = .unlocked(current.removing(secret.id)) }
+            changeList { $0.removing(secret.id) }
             return .deleted
         } catch {
             guard started == generation else { return .unconfirmed }
@@ -180,14 +197,15 @@ import Observation
 
     /// Makes or renames one project. Sends once and never retries.
     func saveProject(_ edit: ProjectEdit) async -> ProjectOutcome {
-        guard let (connection, started) = try? activeSession() else { return .rejected(.locked) }
+        guard let (connection, started, turns) = try? await nextTurn() else { return .rejected(.locked) }
+        defer { turns.end() }
         do {
             let reply = try await connection.send(.project(edit))
             guard started == generation else { return .unconfirmed }
             let data = try BridgeWire.decode(BridgeWire.ProjectData.self, from: reply)
             guard edit.id == nil || data.id == edit.id else { throw BridgeError.malformed }
             let saved = Project(id: data.id, name: data.name)
-            if case .unlocked(let current) = phase { phase = .unlocked(current.adding(saved)) }
+            changeList { $0.adding(saved) }
             return .saved(saved)
         } catch {
             guard started == generation else { return .unconfirmed }
@@ -217,6 +235,12 @@ import Observation
         if started == generation { phase = .disconnected }
     }
 
+    /// Puts something the server confirmed into the list.
+    private func changeList(_ change: (Catalog) -> Catalog) {
+        guard let current = phase.catalog else { return }
+        phase = .unlocked(change(current))
+    }
+
     private var restingPhase: SessionPhase { hasSavedCredential ? .locked : .disconnected }
 
     private func invalidate() {
@@ -225,6 +249,8 @@ import Observation
         connection = nil
         vaultIdentity = nil
         canAcknowledgePendingCreate = false
+        turns.cancel()
+        turns = Turns()
     }
 
     private func beginSession() -> UInt64 {
@@ -242,9 +268,17 @@ import Observation
         guard started == generation else { throw .locked }
     }
 
-    private func activeSession() throws(VaultFailure) -> (any SecretConnection, UInt64) {
+    /// Waits for the requests before it. Call `end` on the turns when the answer is in the list. A lock
+    /// meanwhile throws, and then nothing was sent.
+    private func nextTurn() async throws(VaultFailure) -> (any SecretConnection, UInt64, Turns) {
         guard case .unlocked = phase, let connection else { throw .locked }
-        return (connection, generation)
+        let (started, turns) = (generation, turns)
+        await turns.take()
+        guard started == generation else {
+            turns.end()
+            throw .locked
+        }
+        return (connection, started, turns)
     }
 
     private func signIn(
@@ -294,5 +328,28 @@ import Observation
         case let failure as VaultFailure: failure == .locked
         default: false
         }
+    }
+}
+
+/// Lets one caller through at a time, in the order they came.
+@MainActor private final class Turns {
+    private var isTaken = false
+    private var isCancelled = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func take() async {
+        guard isTaken, !isCancelled else { return isTaken = true }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    /// The session is over. Everyone who waits goes on at once, sees that, and sends nothing.
+    func cancel() {
+        isCancelled = true
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+
+    func end() {
+        if waiting.isEmpty { isTaken = false } else { waiting.removeFirst().resume() }
     }
 }

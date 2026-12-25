@@ -323,11 +323,14 @@ import Testing
         let creating = Task { await store.create(try draft()) }
         _ = await backend.requests.next { $0.isCreate }
         #expect(!store.pendingCreateSettled)
-        try await store.refresh()
+        // A refresh waits for the create, so it cannot make an unsettled one reviewable.
+        let refreshing = Task { try await store.refresh() }
+        for _ in 0 ..< 20 { await Task.yield() }
         #expect(!store.canAcknowledgePendingCreate)
         #expect(throws: VaultFailure.createPending) { try store.acknowledgePendingCreate() }
         store.lock()
         await gate.open()
+        await #expect(throws: VaultFailure.locked) { try await refreshing.value }
 
         guard case .unconfirmed = try await creating.value else {
             Issue.record("expected unconfirmed")
@@ -337,6 +340,28 @@ import Testing
         #expect(store.pendingCreate != nil)
         #expect(store.pendingCreateSettled)
         #expect(backend.createCount == 1)
+    }
+
+    /// The refresh began before anyone knew that the create is unknown, so it does not count as a review.
+    @Test func aRefreshThatWaitedForAnUnknownCreateDoesNotSettleIt() async throws {
+        let gate = Gate()
+        let backend = FakeBackend { request in
+            guard request.isCreate else { return standardReply(request) }
+            await gate.wait()
+            return Reply.error("unknown_create")
+        }
+        let store = makeStore(backend)
+        try await store.connect(token: "0.new", region: .us)
+        let creating = Task { await store.create(try draft()) }
+        _ = await backend.requests.next { $0.isCreate }
+        let refreshing = Task { try await store.refresh() }
+        for _ in 0 ..< 20 { await Task.yield() }
+        await gate.open()
+        guard case .unconfirmed = try await creating.value else { Issue.record("expected unconfirmed"); return }
+        try await refreshing.value
+        #expect(!store.canAcknowledgePendingCreate)
+        try await store.refresh()
+        #expect(store.canAcknowledgePendingCreate)
     }
 
     @Test func malformedCreateReplyIsUnconfirmed() async throws {

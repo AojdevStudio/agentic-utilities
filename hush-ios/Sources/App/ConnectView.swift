@@ -2,6 +2,7 @@ import SwiftUI
 
 /// First run, and replacing a saved token. Takes a machine account access token and a region.
 struct ConnectView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var model: AppModel
     @AppStorage(AppearanceKey.region) private var savedRegion: Region = .us
     @State private var region: Region = .us
@@ -56,13 +57,15 @@ struct ConnectView: View {
                     .tint(.hushPasteTint)
                     .disabled(model.isConnecting)
                     .accessibilityIdentifier("token-paste")
-                    Picker("Region", selection: $region) {
-                        ForEach(Region.allCases, id: \.self) { region in
-                            Text(region.name).tag(region)
+                    if typeSize.isAccessibilitySize {
+                        // Side by side, the name of the region is cut off at the largest sizes.
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Region").accessibilityHidden(true)
+                            regionPicker.labelsHidden()
                         }
+                    } else {
+                        regionPicker
                     }
-                    .disabled(model.isConnecting)
-                    .accessibilityIdentifier("region-picker")
                 } footer: {
                     Text("Not your password or a personal API key. Hush keeps the token in this device's Keychain behind Face ID or your passcode.")
                         .foregroundStyle(Color.hushSecondary)
@@ -103,6 +106,16 @@ struct ConnectView: View {
             // The keyboard would cover the steps on a first visit.
             tokenFocused = model.isReplacingToken
         }
+    }
+
+    private var regionPicker: some View {
+        Picker("Region", selection: $region) {
+            ForEach(Region.allCases, id: \.self) { region in
+                Text(region.name).tag(region)
+            }
+        }
+        .disabled(model.isConnecting)
+        .accessibilityIdentifier("region-picker")
     }
 
     private func step(_ number: Int, _ text: String) -> some View {

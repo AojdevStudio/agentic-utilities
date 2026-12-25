@@ -87,7 +87,7 @@ import XCTest
         try app.performAccessibilityAudit(for: checks) { [self] issue in
             let what = issue.element.map { "\($0.elementType.rawValue) id=\($0.identifier) label=\($0.label.prefix(50)) \($0.frame)" }
             let line = "\(screen): \(issue.compactDescription) | \(what ?? "no element")"
-            if !isKnown(issue) { problems.append("AUDIT " + line) }
+            if !isKnown(issue, on: screen) { problems.append("AUDIT " + line) }
             return true
         }
         continueAfterFailure = true
@@ -95,8 +95,8 @@ import XCTest
         continueAfterFailure = false
     }
 
-    private func isKnown(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
-        guard let element = issue.element else { return isKnownWithoutElement(issue.auditType) }
+    private func isKnown(_ issue: XCUIAccessibilityAuditIssue, on screen: String) -> Bool {
+        guard let element = issue.element else { return isKnownWithoutElement(issue.auditType, on: screen) }
         let isInBar = app.navigationBars.allElementsBoundByIndex.contains { $0.frame.contains(element.frame) }
         switch issue.auditType {
         case .contrast:
@@ -111,17 +111,17 @@ import XCTest
         }
     }
 
-    /// The audit does not say what these are about.
-    private func isKnownWithoutElement(_ type: XCUIAccessibilityAuditType) -> Bool {
-        let isWide = app.frame.width > 600
+    /// The audit does not say what these are about, so each one is known for named screens only.
+    private func isKnownWithoutElement(_ type: XCUIAccessibilityAuditType, on screen: String) -> Bool {
+        let isPad = min(app.frame.width, app.frame.height) > 600
         switch type {
         // Text behind a sheet, or a control that is off.
         case .contrast: return true
-        // On an iPad a form is a card over the list. The audit reads the text around the card, which iOS keeps from
-        // VoiceOver while the card is up. Over a short list it finds less, with the same form.
-        case .elementDetection: return isWide && ["draft-cancel", "edit-cancel", "settings-region"].contains { element($0).exists }
-        // Title bars that cut a long key, and lines that scroll under an edge. Another number of them in every run.
-        case .textClipped: return isWide
+        // On an iPad a form is a card. The audit reads the text around it, which iOS keeps from VoiceOver while the
+        // card is up. The same form gives another number of findings with something else behind it.
+        case .elementDetection: return isPad && ["edit", "add", "add-value", "settings"].contains(screen)
+        // A long key that the title bar cuts, and lines that scroll under an edge. The number changes from run to run.
+        case .textClipped: return isPad && ["connect-token", "secret-hidden", "secret-shown", "settings"].contains(screen)
         default: return false
         }
     }

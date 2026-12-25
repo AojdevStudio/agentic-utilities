@@ -42,9 +42,10 @@ nonisolated final class KeychainCredentialStore: CredentialStore {
     let service: String
     let account: String
     private let prompt: String
-    // A narrow seam for failures from the external Keychain write APIs.
+    // A narrow seam for failures from the external Keychain APIs.
     private let addItem: @Sendable (CFDictionary) -> OSStatus
     private let updateItem: @Sendable (CFDictionary, CFDictionary) -> OSStatus
+    private let findItem: @Sendable (CFDictionary) -> OSStatus
     private let queue = DispatchQueue(label: "Hush.KeychainCredentialStore")
 
     init(
@@ -52,13 +53,15 @@ nonisolated final class KeychainCredentialStore: CredentialStore {
         account: String = "machine-credential",
         prompt: String = "Unlock Hush",
         addItem: @escaping @Sendable (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) },
-        updateItem: @escaping @Sendable (CFDictionary, CFDictionary) -> OSStatus = { SecItemUpdate($0, $1) }
+        updateItem: @escaping @Sendable (CFDictionary, CFDictionary) -> OSStatus = { SecItemUpdate($0, $1) },
+        findItem: @escaping @Sendable (CFDictionary) -> OSStatus = { SecItemCopyMatching($0, nil) }
     ) {
         self.service = service
         self.account = account
         self.prompt = prompt
         self.addItem = addItem
         self.updateItem = updateItem
+        self.findItem = findItem
     }
 
     func hasCredential() async -> Bool {
@@ -69,8 +72,8 @@ nonisolated final class KeychainCredentialStore: CredentialStore {
             query[kSecReturnAttributes as String] = true
             query[kSecMatchLimit as String] = kSecMatchLimitOne
             query[kSecUseAuthenticationContext as String] = context
-            let status = SecItemCopyMatching(query as CFDictionary, nil)
-            return .success(status == errSecSuccess || status == errSecInteractionNotAllowed)
+            // Only a clear "not found" means that no token is saved. A Keychain that cannot answer now still has it.
+            return .success(findItem(query as CFDictionary) != errSecItemNotFound)
         }
         return (try? result.get()) ?? false
     }

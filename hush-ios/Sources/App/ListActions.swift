@@ -14,16 +14,19 @@ extension AppModel {
     /// The last copy wins, also over one from another screen.
     func copyValue(of id: SecretID) async {
         guard copying != id, sentDelete?.id != id, let secret = store.phase.catalog?.secret(id) else { return }
-        copyGeneration &+= 1
-        // The Copy menu of iOS does not come through here, so the pasteboard itself is asked too.
-        let (request, seen) = (copyGeneration, clipboard.changeCount)
+        hideCopied()
+        // The value before goes now. Its end after 30 seconds would look like a newer copy.
+        clipboard.clearIfOwned()
+        let request = copyGeneration
+        copyStartedAt = clipboard.changeCount
         copying = id
         do throws(VaultFailure) {
             let fetched = try await store.read(id)
+            clipboardChanged()
             guard request == copyGeneration else { return }
-            guard seen == clipboard.changeCount else { return copying = nil }
             copy(fetched)
         } catch {
+            clipboardChanged()
             guard request == copyGeneration else { return }
             copying = nil
             copyProblem = CopyProblem(secret: secret, failure: error)
@@ -54,8 +57,10 @@ extension AppModel {
         clipboard.copy(note)
     }
 
-    /// Something changed the pasteboard. "Copied" goes away when it holds something else now.
+    /// The pasteboard may hold something else now, also from the Copy menu of iOS or another app, which do not
+    /// come through here. A copy that waits, or failed, is over then. "Copied" goes away with its value.
     func clipboardChanged() {
+        if copying != nil || copyProblem != nil, clipboard.changeCount != copyStartedAt { hideCopied() }
         if copiedSecret != nil, !clipboard.holdsOurs { copiedSecret = nil }
     }
 

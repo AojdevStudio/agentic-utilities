@@ -115,6 +115,8 @@ extension SessionPhase {
     var copying: SecretID?
     /// Bumped by every copy and by a lock, so a value that arrives later is dropped.
     @ObservationIgnored var copyGeneration: UInt64 = 0
+    /// The state of the pasteboard when the last copy from the list began.
+    @ObservationIgnored var copyStartedAt = 0
     var copyProblem: CopyProblem? { didSet { updateListAlert() } }
     var visibleCopyProblem: CopyProblem? {
         get { listAlert == .copy ? copyProblem : nil }
@@ -536,7 +538,12 @@ extension SessionPhase {
         copiedSecret = id
         copiedNotice?.cancel()
         copiedNotice = Task { [weak self, lifetime = clipboard.lifetime] in
-            try? await Task.sleep(for: lifetime)
+            let end = ContinuousClock.now + lifetime
+            // iOS says nothing when another app beside Hush, or another device, copies. So look every second.
+            while !Task.isCancelled, ContinuousClock.now < end {
+                self?.clipboardChanged()
+                try? await Task.sleep(for: min(.seconds(1), end - ContinuousClock.now))
+            }
             if !Task.isCancelled { self?.copiedSecret = nil }
         }
     }

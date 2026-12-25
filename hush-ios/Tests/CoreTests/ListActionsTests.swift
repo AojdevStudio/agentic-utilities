@@ -161,6 +161,71 @@ import UIKit
         #expect(model.copyProblem == nil)
     }
 
+    /// The value before must not end its 30 seconds in the middle of a newer copy and take that one with it.
+    @Test func aNewCopyTakesTheOneBeforeOffThePasteboard() async {
+        let (sent, gate) = (Gate(), Gate())
+        let model = await openModel { _ in
+            await sent.open(); await gate.wait()
+            return Reply.detail(Fixture.stripeDetail)
+        }
+        model.copyTyped("older")
+        async let copy: Void = model.copyValue(of: Fixture.stripe.id)
+        await sent.wait()
+        #expect(!pasteboard.hasStrings)
+        await gate.open()
+        await copy
+        #expect(pasteboard.string == Fixture.stripeDetail.value)
+        #expect(model.copiedSecret == Fixture.stripe.id)
+    }
+
+    /// Text that was taken elsewhere ends the copy that waits: no late failure, and the row can be tapped again.
+    @Test func aCopyByTheSystemEndsTheOneThatWaits() async {
+        let (sent, gate) = (Gate(), Gate())
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let model = await openModel { _ in
+            let isFirst = reads.withLock { $0 += 1; return $0 == 1 }
+            guard isFirst else { return Reply.detail(Fixture.stripeDetail) }
+            await sent.open(); await gate.wait()
+            return Reply.error("network")
+        }
+        async let first: Void = model.copyValue(of: Fixture.stripe.id)
+        await sent.wait()
+        pasteboard.string = "selected text"
+        model.clipboardChanged()
+        #expect(model.copying == nil)
+        async let second: Void = model.copyValue(of: Fixture.stripe.id)
+        await gate.open()
+        await first
+        await second
+        #expect(model.copyProblem == nil)
+        #expect(pasteboard.string == Fixture.stripeDetail.value)
+    }
+
+    /// Nobody tells Hush about it, as with an app beside it on an iPad.
+    @Test func aFailureAfterACopyElsewhereSaysNothing() async {
+        let (sent, gate) = (Gate(), Gate())
+        let model = await openModel { _ in
+            await sent.open(); await gate.wait()
+            return Reply.error("network")
+        }
+        async let copy: Void = model.copyValue(of: Fixture.stripe.id)
+        await sent.wait()
+        pasteboard.string = "from another app"
+        await gate.open()
+        await copy
+        #expect(model.copyProblem == nil)
+        #expect(model.copying == nil)
+    }
+
+    @Test func theCopiedMarkGoesAwayWithoutANotice() async throws {
+        let model = await openModel()
+        await model.copyValue(of: Fixture.stripe.id)
+        pasteboard.string = "from another app"
+        let end = ContinuousClock.now + .seconds(5)
+        while model.copiedSecret != nil, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(model.copiedSecret == nil)
+    }
+
     @Test func theCopiedMarkFollowsThePasteboard() async {
         let model = await openModel()
         await model.copyValue(of: Fixture.stripe.id)
